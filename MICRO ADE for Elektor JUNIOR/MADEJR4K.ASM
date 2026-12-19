@@ -1,0 +1,2896 @@
+;
+;
+;                       Micro- ADE
+;
+;                         for the
+;
+;                           6502
+;
+;
+;                       ASSEMBLER
+;
+;                       DISASSEMBLER
+;
+;                       EDITOR
+;
+;
+;
+;                           By Peter R.Jennings
+;
+;
+;
+;          (C) Copyright, 1977. All Rights reserved.
+;
+;  Micro-ware Ltd
+;
+; Original version for KIM-1
+;
+; Original (C) by Peter Jennings 77.06.28
+;
+; MICRO-ADE 4K version for the Elektor JUNIOR
+;
+; Source reconstructed from the binary Micro_Ade_Junior_original_2000.BIN,
+; based on the verified source of the original 4K KIM-1 version (MICADE.ASM).
+; Unchanged lines keep the original comments, changed lines are
+; disassembled from the binary.
+;
+; Junior adaptation:
+;  - KIM-1 page $17 RAM replaced by Junior page $1A, SAVX moved to page zero
+;  - no cassette PIA init, cassette, pack, input and output routines of the Junior
+;    (the KIM-1 CREAD and CWRITE are still in, not used)
+;  - break test on Junior port A bit 7
+;  - BS ($08) deletes a character, no backspace printed
+;  - CR instead of form feed at a new page, 61 lines a page
+;  - at $25F8 the binary has $90 (as the KIM-1 dump) instead of LDY #$00
+;
+; Assembled with TASM 32 bit or ptasm
+; tasm -65 -b MADEJR4K.ASM MADEJR4K.BIN
+; ptasm -65 MADEJR4K.ASM MADEJR4K.HEX
+;
+; Hans Otten, 2026
+;
+;
+; *************************
+; * MICRO ADE Text Editor *
+; *************************
+;
+        .ORG    $2000        ;  77.06.28
+;
+; Constants (added for readability)
+CR      .EQU    $0D          ; Carriage return
+LF      .EQU    $0A          ; Linefeed
+EOF     .EQU    $40          ; end of file symbol
+PROMPT  .EQU    $2D          ; prompt -
+ESC     .EQU    $1B          ; escape character
+DEL     .EQU    $7F          ; delete (replace with something more applicable like 08)
+BSL     .EQU    $5C          ; backslash (5C)
+CTRLE   .EQU    $05          ; Control-E
+BSP     .EQU    $5F          ; backspace (replace with 08)
+;
+;   PAGE ZERO SYMBOLS
+;
+BLO     .EQU    $10          ; WS pointer
+BHI     .EQU    $11
+OBLO    .EQU    $12          ; WS pointer temp
+OBHI    .EQU    $13
+LTH     .EQU    $14          ; Length of input buffer
+NLO     .EQU    $15          ; Current Line number
+NHI     .EQU    $16          ;
+CTR     .EQU    $17          ; Number of input parameters
+LO      .EQU    $18          ; Input temp
+HI      .EQU    $19
+LOPAR   .EQU    $1A          ; Command input parameters
+HIPAR   .EQU    $1D
+LABEL   .EQU    $20          ; Symbol temp label input
+OPIN    .EQU    $26          ; Instruction input
+INDX    .EQU    $27          ;
+SAVID   .EQU    $27          ; ID temporary
+SPCNT   .EQU    $28          ; Space count for disassembler
+XCLO    .EQU    $29          ; Symbol table pointer for disassembler
+XCHI    .EQU    $2A          ;
+AD      .EQU    $29          ; Address mode input
+ARGIN   .EQU    $2B          ; Argument input
+AX      .EQU    $2B          ; temporary data
+YCOM    .EQU    $31          ; Comment pointer
+PLAB    .EQU    $32          ; packed label
+POP     .EQU    $36          ; packed instruction
+TMP3C   .EQU    $3C          ; Temporary data
+PCLO    .EQU    $3D          ; Assembly address
+PCHI    .EQU    $3E
+SLO     .EQU    $3F          ; Symbol table pointer
+SHI     .EQU    $40
+ELO     .EQU    $41          ; End of symbol table
+EHI     .EQU    $42
+SXL     .EQU    $43          ; Temp symbol table pointer
+SXH     .EQU    $44
+ADM     .EQU    $45          ; Adderss mode
+LENGTH  .EQU    $46          ; Instruction length
+OP      .EQU    $47          ; Opcode (object byte 1)
+PCALO   .EQU    $4A          ; object output pointer
+PCAHI   .EQU    $4B
+PASS    .EQU    $4C          ; pass flag
+PRFLAG  .EQU    $4D          ; Print flag
+SAVE    .EQU    $51          ; Save flag
+PAGE    .EQU    $55          ; Page number
+PGN     .EQU    $56          ; Line in pagemode
+TITLE   .EQU    $57          ; Title
+XLO     .EQU    $55          ; Table temp
+XHI     .EQU    $56          ;
+SAVIDB  .EQU    $5D          ; save ID in assembler
+CNT     .EQU    $54          ; symbol table counter
+SALX    .EQU    $60          ; START ADDRESS FOR CWRITE
+SAHX    .EQU    $61
+ID      .EQU    $62          ; ID FOR CWRITE
+PMODE   .EQU    $63          ; Page mode flag
+COUNTL  .EQU    $64          ; Line count
+
+GANG    .EQU    $F0          ; CWRITE pulser
+TIC     .EQU    $F1          ; CWRITE Timer
+COUNT   .EQU    $F2          ; CWRITE counter
+TMP     .EQU    $F3          ; Temporary storage
+YTMP    .EQU    $F4
+XTMP    .EQU    $F5
+TRIB    .EQU    $FE          ; Cycle counter
+
+BUFFER  .EQU    $0100        ; I/O BUFFER
+;
+;   PAGE 17 DATA for KIM CREAD/CWRITE
+;
+SAL     .EQU    $17F5        ; Tape start address
+SAH     .EQU    $17F6
+EAL     .EQU    $17F7        ; Tape end address
+EAH     .EQU    $17F8
+SAVX    .EQU    $17E9        ; PACKT temporary
+;
+; KIM ROM and PIA addresses
+;
+SAD     .EQU    $1740        ; PIA data port A
+PADD    .EQU    $1741        ; PIA A data direction
+SBD     .EQU    $1742        ; PIA location port B data
+PBDD    .EQU    $1743        ; PIA B data direction
+TIMERD  .EQU    $1744        ; timer start
+TIMER   .EQU    $1747        ; timer status
+SAD2    .EQU    $1700        ; expansion port PIA A data
+PADD2   .EQU    $1701        ; expansion port PIA A data direction
+SBD2    .EQU    $1702        ; expansion port PIA B data
+PBDD2   .EQU    $1703        ; expansion port PIA B data direction
+;
+CHKL    .EQU    $17E7        ; checksum lo hi
+CHKH    .EQU    $17E8        ; checksum hi
+VEB     .EQU    $17EC        ; Volatile Execution Block
+INTVEB  .EQU    $1932        ; Init VEB subroutine
+CHKT    .EQU    $194C        ; Checksum routine
+INCVEB  .EQU    $19EA        ; Increment VEB subroutine
+RDBYT   .EQU    $19F3        ; Read Byte subroutine
+RDCHT   .EQU    $1A24        ; Read char routine
+RDBIT   .EQU    $1A41        ; Read bit subroutine
+INIT    .EQU    $1E8C        ; Reset PIA ports
+;
+; KIM vectors
+;
+IRQVEC  .EQU    $17FE        ; KIM-1 IRQ/BRK vector
+;
+; Elektor JUNIOR, names as in the TOS monitor and the TOS'83 source
+;
+BS      .EQU    $08          ; backspace
+SAVXJ   .EQU    $65          ; PACKT temporary
+SA      .EQU    $1A70        ; START ADDRESS
+EA      .EQU    $1A72        ; END ADDRESS
+IRQL    .EQU    $1A7E        ; USER IRQ/BRK VECTOR
+IRQH    .EQU    $1A7F
+PAD     .EQU    $1A80        ; PORT A DATA REGISTER
+JPACKT  .EQU    $0D60        ; Junior pack ASCII in byte
+CINPUT  .EQU    $0D16        ; GETCH, KEYBOARD INPUT ROUTINE
+COUTPT  .EQU    $0D0B        ; OUTCH, TERMINAL OUTPUT ROUTINE
+JWRITE  .EQU    $1476        ; Junior cassette write
+JREAD   .EQU    $1496        ; Junior cassette read
+;
+; Cold start entry for Micro ADE
+;
+EDITOR  CLD                  ; clear decimal
+        JSR     CRLF
+;
+        LDA     #$FF         ; reset pagemode
+        STA     PMODE
+;
+        LDY     #$63         ; print New?
+        JSR     YSNO
+        BNE     RESTRT       ; If no
+        JSR     RESB
+        LDA     #CR          ; format
+        JSR     STORE        ; workspace
+        JSR     STORN        ; to CR 00 00 EOF
+        BEQ     INCCLR
+        LDY     #$00
+CLEAR   LDA     #EOF
+        STA     (BLO),Y
+INCCLR  JSR     INCBUF
+        LDA     BHI
+        CMP     SOURCF
+        BNE     CLEAR
+;
+        LDY     #$69         ; Print Clear
+        JSR     MESSY
+;
+; Warm start entry
+;
+RESTRT  JSR     CRLF
+        LDX     #$FF         ; reset Stack and modes
+        TXS
+        CLD
+        CLI
+;
+        LDA     #ERROR&$FF   ; setup IRQ to error routine
+        STA     IRQL
+        LDA     #ERROR/256
+        STA     IRQH
+        NOP                  ; (cassette PIA init removed)
+        NOP
+        NOP
+        NOP
+        NOP
+        NOP
+        NOP
+        NOP
+;
+        LDA     #PROMPT
+        JSR     OUTCH
+        JSR     BUFIN
+;
+; Routine to decode 1 to 3 hexadecimal input parameters
+; and save them in LOPAR, HIPAR
+;
+        LDA     #$00
+        LDX     #$06
+GTCLR   STA     HI,X         ; clear old parameters
+        DEX
+        BNE     GTCLR
+        STA     CTR
+;
+GTA     LDA     BUFFER,X
+        CMP     #'A'         ; skip over command
+        BMI     REGETA
+        INX
+        BNE     GTA
+;
+REGETA  DEX
+REGET   LDA     #$00
+        STA     LO
+        STA     HI
+        STA     SAVXJ
+        NOP
+;
+NXT     INX
+        LDA     BUFFER,X     ; buffer check
+        CMP     #CR          ; for delimiters
+        BEQ     COMMA
+        CMP     #' '
+        BEQ     NXT
+        CMP     #','
+        BEQ     COMMA
+;
+        JSR     PACKT        ; pack
+        BNE     ERR
+        LDA     LO           ; four digits into HI,LO
+        LDY     #$04
+ROT     ASL     A
+        ROL     HI
+        DEY
+        BNE     ROT
+        ORA     SAVXJ
+        NOP
+        STA     LO
+        STY     SAVXJ
+        NOP
+        JMP     NXT
+;
+ERR     BRK                  ; ****<9E> command syntax
+;
+COMMA   LDY     CTR
+        PHA
+        LDA     LO           ; save LOPAR(y)
+        STA     LOPAR,Y
+        LDA     HI
+        STA     HIPAR,Y      ; HIPAR(Y)
+;
+        PLA
+        INC     CTR          ; end of input
+        CMP     #CR
+        BNE     REGET
+;
+        DEC     CTR
+        BNE     NOTON
+        LDA     LOPAR
+        STA     LOPAR+1      ; if only 1 input both same duplicate
+        LDA     HIPAR
+        STA     HIPAR+1
+NOTON   LDA     BUFFER
+        CMP     #'A'         ; Add?
+        BNE     NOTA
+;
+; *** [Add] ***
+;
+        JSR     FNDND        ; Find EOF
+        JSR     DECBUF       ; adjust it
+        JSR     DECBUF
+        JSR     DECBUF
+;
+        LDA     #CR          ; change EOF to CR
+        LDY     #$00
+        STA     (BLO),Y
+;
+        JSR     CRLF
+NEXTAD  JSR     PRNN         ; get input
+        JSR     STORN
+        JSR     LINE         ; save N and data
+        CMP     #EOF
+        BEQ     ENDAD
+        JSR     NADJ         ; N = N + 10
+        BCC     NEXTAD
+ENDAD   JSR     STORE
+        BEQ     RSTRTB
+;
+NOTA    CMP     #'L'
+        BNE     NOTL
+;
+; ***[LIST] ***
+;
+LSFN    JSR     LIST
+RSTRTB  JMP     RESTRT
+;
+NOTL    CMP     #'I'
+        BNE     NOTI
+;
+;  *** [Insert] ***
+;
+        JSR     FNDLN        ; Find line N
+        SED
+        LDA     NLO
+        SEC
+        SBC     #$10         ; N = N -10
+        STA     NLO
+        LDA     NHI
+        SBC     #$00
+        STA     NHI
+;
+AGN     LDA     #$01
+        JSR     NADJA        ; N = N + 1
+        LDA     NLO
+        CMP     LOPAR
+        BNE     INSRX
+        BRK                  ; ****<1C> Insertion overflow
+;
+INSRX   JSR     PRNN
+        LDA     NLO
+        PHA
+        LDA     NHI
+        PHA
+        JSR     SPACE        ; create space for new line
+        PLA
+        STA     NHI
+        PLA
+        STA     NLO
+;
+        JSR     STORN        ; Store new line
+        JSR     LINE
+        CMP     #EOF
+        BNE     AGN
+;
+        LDA     #' '
+        JSR     STORE
+        LDA     #CR
+        JSR     STORE
+
+        LDA     NLO
+        STA     LOPAR        ; delete last line entered
+        STA     LOPAR+1
+        LDA     NHI
+        STA     HIPAR
+        STA     HIPAR+1
+        JMP     DELFN
+;
+NOTI    CMP     #'N'
+        BNE     NOTN
+;
+;  *** [Number] ***
+;
+        JSR     RESB
+NUMB    JSR     LOAD         ; check for end
+        BMI     ENDN
+        CMP     #$40
+        BEQ     ENDN
+        CMP     #CR
+        BNE     NUMB         ; Store N, N + 10
+        JSR     NADJ
+        JSR     STORN
+        JMP     NUMB
+;
+NOTN    CMP     #'D'
+        BNE     NOTD
+;
+;  ***[DELETE]***
+;
+DELFN   JSR     DELETE
+ENDN    JMP     RESTRT
+;
+NOTD    CMP     #'C'
+        BNE     NOTC
+;
+; ***[Clear]***
+;
+        JMP     EDITOR
+;
+NOTC    CMP     #'F'
+        BNE     NOTF
+;
+; ***[Fix]***
+;
+        JSR     LIST
+        JSR     DELETE
+        JMP     INSRX
+;
+NOTF    CMP     #'W'
+        BNE     NOTW
+;
+; ***[WHERE]***
+;
+        JSR     FNDLN        ; Find N
+WOUT    LDA     BHI
+        LDX     BLO
+        JSR     HEXSP        ; print address
+        JMP     LSFN         ; list N
+
+NOTW    CMP     #'S'
+        BNE     NOTS
+;
+        JSR     SAVEX
+        JMP     RESTRT
+;
+SAVEX   LDX     CTR          ; address given?
+        CPX     #$02
+        BEQ     SAVA
+
+SAVEY   JSR     FNDND
+        LDA     #$00
+        STA     LOPAR+1      ; setup parameters from workspace definition
+        LDA     SOURCE
+        STA     HIPAR+1
+        LDA     BLO
+        ADC     #$06
+        STA     LOPAR+2
+        LDA     BHI
+        ADC     #$00
+        STA     HIPAR+2
+;
+SAVA    LDA     LOPAR+1      ; set up save parameters
+        STA     SA
+        LDA     LOPAR+2
+        STA     EA
+        LDA     HIPAR+1
+        STA     SA+1
+        LDA     HIPAR+2
+        STA     EA+1
+        LDA     HIPAR+1
+        LDX     LOPAR+1
+        JSR     HEXSP        ; print addresses
+        LDA     HIPAR+2
+        LDX     LOPAR+2
+        JSR     HEXSP
+;
+        DEC     ID
+        LDA     LOPAR
+        BEQ     WRITEA
+        STA     ID
+;
+WRITEA  LDA     SA
+        STA     SALX         ; call CWRITE
+        LDA     SA+1
+        STA     SAHX
+        JMP     WRITE
+;
+NOTS    CMP     #'M'
+        BEQ     MOVE
+        JMP     NOTM
+;
+; ***[MOVE]***
+;
+MOVE    LDA     LOPAR
+        STA     LO           ; Find 'TO' line
+        LDA     HIPAR
+        STA     HI
+        JSR     FNDLN
+        BNE     ERRM
+        LDA     LOPAR+1
+        STA     LOPAR
+        LDA     HIPAR+1
+        STA     HIPAR
+;
+REMOVEA LDA     BLO
+        STA     OBLO         ; Save "TO' address
+        LDA     BHI
+        STA     OBHI
+;
+        JSR     FNDLN        ; FInd "FROM" line
+;
+        BEQ     OKLN
+ERRM    BRK                  ; ******<26> Illegal line
+;
+OKLN    LDA     NLO
+        CMP     LOPAR        ; Correct line?
+        BNE     NXTL
+        LDA     NHI
+        CMP     HIPAR
+        BNE     NXTL
+;
+        JSR     INCBUF       ; load buffer
+        JSR     INCBUF
+        JSR     BUFOUT
+;
+        TXA
+        TAY
+        DEY
+        LDA     OBLO         ; create space for line
+        STA     BLO
+        LDA     OBHI
+        STA     BHI
+        JSR     SPACE
+;
+        LDA     #$00
+        JSR     STORE        ; Insert line
+        JSR     STORE
+        JSR     LINE
+;
+NXTL    LDX     CTR
+        CPX     #$02
+        BNE     DUN
+;
+        LDA     #$01
+        CLC
+        SED
+        ADC     LOPAR        ; reset to search for next line
+        STA     LOPAR
+        LDA     HIPAR
+        ADC     #$00
+        STA     HIPAR
+        CLD
+        LDA     LOPAR+2
+        CMP     LOPAR
+        LDA     HIPAR+2
+        SBC     HIPAR
+        BCS     REMOVE
+;
+DUN     LDX     #$FB
+SHFT    LDA     HIPAR+3,X
+        STA     HIPAR+2,X
+        INX
+        BNE     SHFT
+        DEC     CTR
+        BNE     TWO
+        LDA     LOPAR
+        STA     LOPAR+1
+        LDA     HIPAR
+        STA     HIPAR+1
+TWO     JMP     DELFN
+;
+REMOVE  LDA     LOPAR
+        PHA
+        LDA     HIPAR        ; get baclk "TO" line
+        PHA
+        LDA     LO
+        STA     LOPAR
+        LDA     HI
+        STA     HIPAR
+        JSR     FNDLN
+        PLA
+        STA     HIPAR
+        PLA
+        STA     LOPAR
+        JMP     REMOVEA      ; start over
+;
+NOTM    CMP     #'X'
+        BNE     NOTX
+;
+; ***[EXECUTE]***
+;
+        LDA     HIPAR
+        ORA     LOPAR
+        BNE     GETADS
+        JMP     ASMBLR       ; assembler (was label MAIN)
+
+GETADS  LDA     HIPAR
+        STA     LOPAR+1
+        JMP     (LOPAR)      ; execute
+
+NOTX    CMP     #'P'
+        BNE     NOTP
+;
+; ***[PAGE MODE]***
+;
+        LDA     PMODE
+        EOR     #$FF         ; reset mode and counter
+        STA     PMODE
+        LDA     #$F0
+        STA     COUNTL
+        BNE     RSTRTA
+;
+NOTP    CMP     #'G'
+        BNE     NOTG
+                             ;
+; ***[GET FILE]***
+;
+        LDA     LOPAR
+        STA     ID
+GETRD   JSR     READ         ; CREAD
+;
+        INC     ID
+        LDA     LOPAR+1      ; more files?
+        CMP     ID
+        BCS     GETRD
+        BCC     RSTRTA
+;
+NOTG    CMP     #'E'
+        BNE     NOTE
+;
+; ***[END]***
+;
+        JSR     FNDND
+        LDA     BHI
+        LDX     BLO
+        JSR     HEXSP        ; print address
+        JSR     NOUT
+RSTRTA  JMP     RESTRT
+;
+NOTE    CMP     #'Z'
+        BNE     NOTZ
+;
+; ***[DISASSEMBLER]***
+;
+        LDX     CTR
+        BNE     TWIN         ; (2 pars)
+;
+        LDA     LOPAR
+        ORA     HIPAR
+        BEQ     CONT         ; (0 pars)
+;
+TWIN    LDA     LOPAR
+        STA     PCLO         ; set PC
+        LDA     HIPAR
+        STA     PCHI
+;
+CONT    LDA     #$F0
+        STA     LO
+TWX     JSR     DSMBLR
+        LDX     CTR          ; end of page?
+        BNE     CHK
+        INC     LO
+        BMI     TWX
+        JSR     INCH
+        CMP     #CR
+        BNE     CONT
+
+RSTRTC  BEQ     RSTRTA
+CHK     LDA     PCLO
+        CMP     LOPAR+1
+        LDA     PCHI
+        SBC     HIPAR+1
+        BCC     TWX          ; end address
+        BCS     RSTRTA
+;
+NOTZ    CMP     #'T'
+        BNE     NOTT
+;
+; ***[TABLE]***
+;
+        JMP     TABLE
+;
+NOTT    CMP     #'R'
+        BNE     NOTR
+;
+; ***[REPRODUCE]***
+;
+        LDA     LOPAR+1
+        STA     SAVID
+RDTWO   LDA     LOPAR
+        STA     ID           ; ID = LOPAR
+        JSR     READ         ; copy file
+        JSR     SAVEY
+;
+        INC     LOPAR
+        LDA     SAVID        ; last ID
+        CMP     LOPAR
+        BCS     RDTWO
+        BCC     RSTRTA
+;
+NOTR    CMP     #'B'
+        BNE     NOTB
+;
+; ***[BLOCKMOVE]***
+;
+        LDY     LOPAR+2      ; rearrange parameters
+        LDX     LOPAR+1
+        LDA     HIPAR
+        STX     HIPAR
+        STA     LOPAR+1
+JLP     DEY
+        LDA     ($1A),Y      ; move block
+        STA     (HIPAR),Y
+        TYA
+        BNE     JLP
+        BEQ     RSTRTC
+;
+NOTB    BRK                  ; *****<68> command error
+;
+;        ******************
+;     ***EDITOR SUBROUTINES***
+;        ******************
+;
+; List 1 or more lines given by LOPAR, HIPAR
+;
+;
+LIST    JSR     FNDLN
+        LDA     HIPAR
+        ORA     LOPAR        ; argument?
+        BNE     PARAMS
+;
+        LDA     #$99
+        STA     HIPAR+1
+        STA     LOPAR+1
+;
+PARAMS  JSR     LOAD
+        STA     NHI
+        JSR     LOAD
+        STA     NLO
+;
+        LDA     LOPAR+1
+        CMP     NLO          ; all done?
+        LDA     HIPAR+1
+        SBC     NHI
+        BCC     RETL
+;
+        JSR     NOUT         ; print N
+        LDA     #':'
+        JSR     OUTCH
+        JSR     OUTSP
+        JSR     BUFOUT       ; fill buffer
+        PHA
+        JSR     PRBUF        ; print buffer
+        PLA
+        BPL     PARAMS
+RETL    RTS
+;
+; Delete routine
+;
+DELETE  JSR     FNDLN        ; find end of line
+        BPL     ADL
+        RTS
+;
+DLN     LDY     #$02
+GETY    INY
+        LDA     (BLO),Y      ; count line length
+        CMP     #CR
+        BEQ     CLOSE
+        CMP     #EOF
+        BNE     GETY
+        RTS
+;
+CLOSE   STY     LTH
+        LDA     BLO
+        STA     OBLO
+        LDA     BHI
+        STA     OBHI
+;
+LOOP    LDY     $14
+        LDA     (BLO),Y      ; close line to EOF
+        LDY     #$00
+        STA     (BLO),Y
+        JSR     INCBUF
+        LDA     SOURCF
+        CMP     BHI
+        BNE     LOOP
+;
+        LDA     OBLO
+        STA     BLO
+        LDA     OBHI
+        STA     BHI
+;
+ADL     LDY     #$02
+        LDA     LOPAR+1
+        CMP     (BLO),Y
+        DEY
+        LDA     HIPAR+1
+        SBC     (BLO),Y
+        BCS     DLN
+        RTS
+;
+; Decrement pointer BLO, BHI
+;
+DECBUF  LDA     BLO
+        SEC
+        SBC     #$01
+        STA     BLO
+        LDA     BHI
+        SBC     #$00
+        STA     BHI
+        RTS
+;
+; Reset pointer to start of workspace
+;
+RESB    LDA     #$FF
+        STA     BLO
+        LDA     SOURCM
+        STA     BHI
+        LDA     #$00
+        STA     NLO
+        STA     NHI
+        RTS
+;
+; Print error message
+;
+ERROR   PLA                  ; Get return address
+        PLA
+        JSR     ERRPRT
+        JMP     RESTRT
+                             ;
+ERRPRT  PHA
+        JSR     CRLF
+        LDY     #LF
+STAR    LDA     #'*'         ; Print ******<
+        JSR     OUTCH
+        DEY
+        BPL     STAR
+        LDA     #'<'
+        JSR     OUTCH
+        PLA
+        JSR     HEXOUT
+        LDA     #'>'
+        JMP     OUTCH
+;
+; Store NLO, NHI
+;
+STORN   LDA     NHI
+        JSR     STORE
+        LDA     NLO
+;
+; Store one byte, check for overflow
+;
+STORE   JSR     INCBUF
+        LDY     SOURCF
+        CPY     BHI
+        BNE     OKS
+        BRK                  ; ****<3B> Source overflow
+;
+OKS     LDY     #$00
+        STA     (BLO),Y
+        RTS
+;
+; N=N+ 10
+;
+NADJ    LDA     #$10
+NADJA   CLC
+        SED
+        ADC     NLO          ; 16 bit decimal add
+        STA     NLO
+        LDA     NHI
+        ADC     #$00
+        STA     NHI
+        CLD
+        RTS
+;
+; Find line N
+;
+FNDLN   JSR     RESB         ; reset pointer
+;
+LODE    JSR     LOAD         ; look for CR
+        BMI     ENDF
+        CMP     #CR
+        BNE     LODE
+                             ;
+        JSR     LOAD
+        STA     NHI          ; Get N
+        JSR     LOAD
+        STA     NLO
+        CMP     LOPAR        ; compare LOPAR, HIPAR
+        LDA     NHI
+        SBC     HIPAR
+        BCC     LODE
+ENDO    JSR     DECBUF       ; adjust BLO, BHI
+        JSR     DECBUF
+        LDA     #$00
+ENDF    RTS
+;
+; Store buffer in workspace
+;
+LINE    LDX     #$00
+STR     LDA     BUFFER,X
+        CMP     #$40
+        BEQ     ENDLN
+        JSR     STORE
+        INX
+        CMP     #CR          ; end of line
+        BNE     STR
+ENDLN   RTS
+;
+; Prompt "N:" and input to buffer
+;
+PRNN    JSR     NOUT
+        LDA     #':'
+        JSR     OUTCH
+        JSR     OUTSP
+        JMP     BUFIN
+;
+; Find EOF record
+;
+FNDND   JSR     RESB
+LD      JSR     LOAD         ; look for first EOF character
+        CMP     #EOF
+        BNE     NOTEN
+        RTS
+;
+NOTEN   CMP     #CR
+        BNE     LD
+        JSR     LOAD
+        STA     NHI
+        JSR     LOAD         ; Get N
+        STA     NLO
+        JMP     LD
+;
+; Create a space Y+3 characters long from BLO, BHI
+;
+SPACE   INY
+        INY
+        INY
+        STY     LTH
+        LDA     BLO          ; save BLO, BHI
+        STA     OBLO
+        LDA     BHI
+        STA     OBHI
+        JSR     FNDND
+
+SPACEIT LDY     #$00
+        LDA     (BLO),Y
+        LDY     $14
+        STA     (BLO),Y
+        JSR     DECBUF
+        CMP     SOURCM
+        BNE     NOERS
+        BRK                  ; *****<D4> Moving below source!
+
+NOERS   CMP     OBHI
+        BNE     SPACEIT
+        LDA     BLO
+        CMP     OBLO
+        BNE     SPACEIT
+        RTS
+;
+; Fill buffer with current line
+;
+BUFOUT  LDX     #$00
+LDX     JSR     LOAD
+        STA     BUFFER,X
+        INX
+        CPX     #$40         ; limit of 64 characters
+        BPL     OVFLOW
+;
+        CMP     #CR
+        BEQ     ENDOT
+        CMP     #EOF
+        BNE     LDX
+;
+OVFLOW  LDA     #CR
+        STA     BUFFER,X     ; ret n=1 of overflow
+        LDA     #$FF
+ENDOT   RTS
+;
+; Load from workspace checking for EOF
+;
+LOAD    JSR     INCBUF
+        LDY     SOURCF
+        CPY     BHI
+        BNE     NOEND
+        LDA     #$FF         ; ret n=1 if EOF reached
+        RTS
+;
+NOEND   LDY     #$00
+        LDA     (BLO),Y
+        RTS
+;
+; Increment BLO, BHI
+;
+
+INCBUF  INC     BLO
+        BNE     RETI
+        INC     BHI
+RETI    RTS
+;
+; Symbol table routine
+;
+TABLE   LDY     #$4B         ; print "Symbol table"
+        JSR     MESSY
+        LDA     SYMBOL
+        LDX     #$00
+        JSR     HEXSP
+        LDA     EHI          ; start and end addresses
+        LDX     ELO
+        JSR     HEXAX
+;
+        LDX     LOPAR
+        CPX     #$02
+        BEQ     LONLY        ; (T2 command)
+;
+        BMI     SORT
+;
+        LDA     LOPAR+1
+        STA     ELO          ; set ELO, EHI
+        LDA     HIPAR+1
+        STA     EHI
+        BNE     LONLY
+;
+; bubble sort routine
+;
+SORT    JSR     SETSY
+LOOPT   LDX     LOPAR
+        BNE     LOOPB
+        LDY     #$00
+NEXTY   LDA     (XLO),Y      ; compare for alpha sort
+        CMP     (SLO),Y
+        BCC     MOVX
+        BNE     LESS
+        INY
+        CPY     #$04
+        BNE     NEXTY
+        BEQ     LESS
+;
+LOOPB   LDY     #$04
+        LDA     (XLO),Y
+        CMP     (SLO),Y      ; prepare for address sort
+        INY
+        LDA     (XLO),Y
+        SBC     (SLO),Y
+        BCS     LESS
+
+MOVX    LDY     #$05
+MOVIT   LDA     (SLO),Y      ; exchange symbols
+        PHA
+        LDA     (XLO),Y
+        STA     (SLO),Y
+        PLA
+        STA     (XLO),Y
+        DEY
+        BPL     MOVIT
+        INC     CNT
+;
+LESS    JSR     DADS         ; S=S+6
+        LDX     #$16
+        JSR     DADX         ; X=X+6
+        BCC     LOOPT
+;
+        LDX     CNT          ; Finished?
+        BNE     SORT
+;
+        LDA     #$00
+        JSR     SETSY
+PRNT    INC     CNT
+        BMI     PRNTX        ; print new line
+        JSR     CRLF
+        LDA     #$FC
+        STA     CNT
+;
+PRNTX   JSR     PRSYM        ; print symbol and address
+        LDY     #$04
+        LDA     (SLO),Y
+        TAX
+        INY
+        LDA     (SLO),Y
+        JSR     HEXAX
+        JSR     DADS
+        BCC     PRNT
+;
+LONLY   JMP     RESTRT
+;
+; Routine to print 4 spaces and symbol address
+;
+PRSYM   LDY     #$04
+PRX     JSR     OUTSP
+        DEY
+        BNE     PRX
+;
+; Routine to print symbol
+;
+DPSYM   LDY     #$00
+LOD     LDA     (SLO),Y
+        STA     LABEL,Y
+        INY
+        CPY     #$04         ; unpack 4 bytes into 5 bits ASCII
+        BNE     LOD          ; for 6 char symbol
+        LDY     #$06
+        LDX     #$06
+UNPA    LDA     #$00
+ROTT    ASL     LABEL+3
+        ROL     LABEL+2
+        ROL     LABEL+1
+        ROL     LABEL
+        ROL     A
+        AND     #HIPAR+2
+        DEX
+        BNE     ROTT
+        CLC
+        ADC     #$40
+        CMP     #$40         ; 40 = space
+        BNE     NOSP
+        LDA     #$20
+NOSP    JSR     OUTCH
+        LDX     #$05
+        CPY     #$04         ; fill blank ts to end of characters
+        BNE     UNPX
+        LDX     #$06
+UNPX    DEY
+        BNE     UNPA
+        JMP     OUTSP
+;
+; reset SLO. XLO
+;
+SETSY   LDA     #$00
+        STA     SLO
+        STA     CNT
+        LDA     #$06
+        STA     XLO
+        LDA     SYMBOL
+        STA     SHI
+        STA     XHI
+        RTS
+;
+; Assembler  77.06.28
+; ***********************
+; * MICRO-ADE Assembler *
+; * (C) COPYRIGHT 1977  *
+; * MICRO-WARE LIMITED  *
+; * CANADA              *
+; ***********************
+
+ASMBLR  BCC     ASMBLR1      ; $90 as in the KIM-1 dump, listing: LDY #$00
+ASMBLR1 STY     ELO
+        LDA     SYMBOL
+        STA     EHI
+;
+; Entry without Symbol table reset
+;
+        JSR     MESSY
+        LDA     #$FF         ; set Pass 1
+        STA     PASS
+IDAS    LDY     #$5E
+GETID   JSR     MESSY        ; Print ID
+        INC     LOPAR+2
+        LDA     HIPAR+2      ; Auto ID
+        CMP     LOPAR+2
+;
+        BCC     GETIT
+        LDA     LOPAR+2
+        STA     ID
+        JSR     HEXOUT       ; Print ID
+        JSR     CRLFA
+        JMP     NOERID
+;
+GETIT   JSR     BUFIN
+        LDA     BUFFER       ; input
+        CMP     #CR
+        BNE     NENDID
+        JMP     ENDID
+;
+NENDID  LDX     BUFFER+1
+        JSR     PACKX        ; pack ID
+        BNE     ERID1
+        STA     LOPAR+2
+        STA     ID
+        LDA     BUFFER+2
+        CMP     #','
+        BNE     NOERID       ; more than 1
+        LDA     BUFFER+3
+        LDX     BUFFER+4
+        JSR     PACKX        ; PAack ID 2
+        STA     HIPAR+2
+        BEQ     NOERID
+;
+ERID1   LDY     #$67         ; print "?"
+        BNE     GETID
+                             ;
+NOERID  LDA     ID
+        BEQ     OKRD
+        JSR     READ         ; read file
+;
+OKRD    JSR     RESB         ; reset BLO
+        JSR     INCBUF
+        LDA     #$FF
+        STA     PCALO        ; object output reset
+        LDA     OBJECT
+        SEC
+        SBC     #$01
+        STA     PCAHI
+;
+; Entry to continue from break
+;
+ERRTRY  LDX     #$FF         ; Reset stack and IRQ
+        CLI
+        TXS
+        LDA     #ERRORA&$FF
+        STA     IRQL
+        LDA     #ERRORA/256
+        STA     IRQH
+;
+        JSR     LOAD         ; Get N of line
+        STA     NHI
+        JSR     LOAD
+        STA     NLO
+        JSR     BUFOUT       ; Put line on buffer
+;
+        BMI     ASMBLD
+        JSR     INTRP        ; interpret input syntax
+;
+        JSR     DECODE       ; decode op
+        STA     OP
+        JSR     ADJLTH
+;
+        JSR     SPECOP       ; check for pseudo-op
+        LDX     PASS
+        BNE     ONEX
+        JSR     GETARG       ; interpret argument
+;
+        JSR     RELAD        ; calculate relative addresses
+;
+        JSR     PRINT        ; print line
+        BEQ     DNX
+;
+ONEX    JSR     ADDSYM       ; add symbol to table
+;
+DNX     JSR     PCADJ        ; adjust PC
+
+        JMP     ERRTRY
+;
+ASMBLD  LDX     PASS         ; pass 2 = 0
+        BNE     IDXS
+;
+        LDX     SAVE
+        BNE     IDXS
+        INC     SAVIDB       ; Save object code
+        LDA     SAVIDB
+        STA     ID
+        STX     SA
+        LDA     OBJECT
+        STA     SA+1
+        LDA     PCALO
+        ADC     #$01
+        STA     EA
+        LDA     PCAHI
+        ADC     #$00
+        STA     EA+1
+        JSR     WRITE
+;
+        LDA     PCLO         ; reset object parameters
+        STA     SALX
+        LDA     PCHI
+        STA     SAHX
+;
+IDXS    JMP     IDAS         ; get next tape
+;
+ENDID   LDA     PASS
+        BEQ     ENDB
+;
+; Entry for Pass 2
+;
+        LDA     #$00         ; pass = 2 (00)
+        STA     PASS
+;
+        LDA     #$00
+        STA     PAGE
+        STA     PGN
+;
+        LDY     #$08         ; print "PRINT:"
+        JSR     YSNO
+        BNE     NOPRT        ; set print flag
+        LDA     #$00
+NOPRT   STA     PRFLAG
+;
+ERISD   LDY     #$18         ; print "SAVE ID:"
+        JSR     MESSY
+        JSR     BUFIN        ; input ID
+        LDA     BUFFER
+        CMP     #CR
+        BEQ     NVSE
+        LDX     BUFFER+1
+        JSR     PACKX        ; pack ID
+        BNE     ERISD
+        STA     SAVIDB
+        DEC     SAVIDB
+        LDA     #$00         ; set save flag
+NVSE    STA     SAVE
+        JMP     IDAS         ; assemble
+;
+ENDB    JMP     RESTRT       ; return to editor
+;
+;     *********************
+; *** ASSEMBLER SUBROUTINES***
+;     *********************
+; Pseudo operation decode
+;
+
+SPECOP  LDA     OP
+        CMP     #$0C         ; 'ORG'
+        BNE     NTPC
+
+        LDX     #$05
+MVTIT   LDA     LABEL,X      ; setup title
+        STA     TITLE,X
+        DEX
+        BPL     MVTIT
+;
+        JSR     GETARG       ; decode argument
+;
+        LDA     OP+2         ; setup PC and save for assembly
+        STA     SAHX
+        STA     PCHI
+        LDA     OP+1
+        STA     SALX
+        STA     PCLO
+;
+LTHX    LDA     #$FF         ; length = 0
+        STA     LENGTH
+        RTS
+;
+NTPC    CMP     #$80         ; comment line
+        BEQ     LTHX
+;
+        CMP     #$FA         ; * operation
+        BEQ     LTHX
+;
+        CMP     #$4C         ; skip some sepecila ops
+        BEQ     RTO
+        CMP     #$6C
+        BEQ     RTO
+;
+        AND     #$0C         ; optimizable codes?
+        CMP     #$0C
+        BNE     RTO
+;
+        LDA     ARGIN        ; check for $XXXX args
+        CMP     #$24
+        BNE     NOTDOL
+;
+        LDA     ARGIN+1
+        ORA     ARGIN+2
+        CMP     #$30
+        BEQ     REDUCE
+        BNE     RTO
+;
+NOTDOL  LDA     #$38         ; lookup symbolic argument
+        STA     SXL
+        JSR     FNDSBL
+        BNE     RTO
+;
+        INY
+        LDA     (SLO),Y      ; zero-page?
+        BNE     RTO
+;
+REDUCE  LDA     OP
+        AND     #$F7         ; optimize
+        STA     OP
+        DEC     LENGTH
+RTO     RTS
+;
+; Routine to print hex byte
+;
+HEXR    LDX     PRFLAG
+        BNE     RTO
+HEXX    JMP     HEXOUT
+;
+; print routines with print flag
+;
+CRLFA   LDA     #CR          ; CR and LF
+        BNE     OUTCHA
+;
+OUTSPA  LDA     #' '         ; space
+;
+OUTCHA  LDX     PRFLAG
+        BNE     RTO
+;
+OUTX    JMP     OUTCH
+;
+; print messg(Y) and check for "YES" response
+;
+YSNO    JSR     MESSY
+        JSR     BUFIN
+        LDA     BUFFER
+        CMP     #'Y'
+        RTS
+;
+; print messg(Y)
+;
+;
+MESSY   LDA     MESSG,Y
+        INY
+        CMP     #EOF
+        BEQ     ENDM
+        JSR     OUTX
+        BNE     MESSY
+ENDM    RTS
+;
+; Get one word from buffer
+;
+GET     LDA     BUFFER,Y
+        CMP     #CR          ; end?
+        BNE     ST
+        DEY
+        LDA     #' '         ; fill blanks
+ST      STA     LABEL,X
+        INX
+        INY
+        CMP     #' '         ; copy to delimiter (space)
+        BNE     GET
+        RTS
+;
+; 16 bit Add
+;
+DADS    LDX     #$00
+DADX    LDA     #$06
+DADA    CLC
+        ADC     SLO,X
+        STA     SLO,X
+        LDA     SHI,X
+        ADC     #$00
+        STA     SHI,X
+        LDA     SLO,X
+        CMP     ELO
+        LDA     SHI,X
+        SBC     EHI
+        RTS
+;
+; Interpret input syntax
+;
+INTRP   LDX     #$1C
+        LDA     #' '         ; clear input temporaries
+LOOPC   STA     LABEL,X
+        DEX
+        BPL     LOOPC
+;
+        LDY     #$00
+        INX                  ; get label
+        JSR     GET
+;
+        LDX     #$06
+        JSR     GET          ; get OP/AD
+        CPX     #$0A
+        BNE     NOT8
+        STA     LABEL,X
+;
+NOT8    LDX     #$0B         ; get argument comment pointer
+        JSR     GET
+        STY     YCOM
+;
+        LDY     #$00
+        LDX     #$00
+        JSR     PACKYX
+        LDY     #$03
+        LDX     #$02
+        JSR     PACKYX
+        LDY     #$06
+        LDX     #$04
+        JSR     PACKYX       ; pack op
+        LDY     #$0B
+        LDX     #$06
+        JSR     PACKYX       ; pack arg
+        LDY     #$0E
+        LDX     #$08
+;
+; routine to pack 3 chars in 2 bytes
+;
+PACKYX  LDA     LABEL,Y      ; In(y, Y=1, Y+2)
+        STA     PLAB,X       ; Out (X, X+1)
+        LDA     LABEL+2,Y
+        AND     #$1F
+        STA     TMP3C
+        LDA     LABEL+1,Y
+        ASL     A
+        ASL     A            ; 0AAAAABB
+        ASL     A            ; BBBCCCCC
+        ASL     A
+        ROL     PLAB,X
+        ROL     A
+        ROL     PLAB,X
+        ORA     TMP3C
+        STA     PLAB+1,X
+        RTS
+;
+; Lookup symbol in table
+;
+FNDSBL  LDA     #$FA
+        STA     SLO          ; reset SLO, SHI
+        LDA     SYMBOL
+        SEC
+        SBC     #$01
+        STA     SHI
+;
+EACH    LDY     #$00
+CHECK   LDA     (SLO),Y      ; look for match
+        CMP     (SXL),Y
+        BNE     NOMTCH
+        INY
+        CPY     #$04
+        BNE     CHECK
+        RTS                  ; symbol found
+;
+NOMTCH  JSR     DADS
+        BCC     EACH
+        LDA     #$FF
+        RTS                  ; symbol not found
+;
+; Add symbol to table
+;
+ADDSYM  LDA     LABEL
+        CMP     #' '         ; skip blank
+        BNE     NOTBL
+        RTS
+;
+NOTBL   LDA     #$32
+        STA     SXL
+        LDA     #$00         ; check for duplicate
+        STA     SXH
+        JSR     FNDSBL
+        BNE     OK
+        BRK                  ; ***<6F> Duplicate symbol
+;
+OK      LDY     #$00
+LODA    LDA     (SXL),Y      ; add to table
+        STA     (ELO),Y
+        INY
+        CPY     #$04
+        BNE     LODA
+;
+        LDX     OP           ; * operation
+        CPX     #$FA
+        BNE     ORDAD
+        JSR     GETARG
+        LDA     OP+1         ; use argument
+        LDY     #$04
+        STA     (ELO),Y
+        LDA     OP+2
+        INY
+        BNE     ADTABL
+;
+ORDAD   LDA     PCLO
+        STA     (ELO),Y
+        INY
+        LDA     PCHI
+ADTABL  STA     (ELO),Y
+        LDX     #$02         ; adjust ELO, EHI
+        JSR     DADX
+        LDA     EHI
+        CMP     ENDSYM
+        BNE     RETA
+        BRK                  ; ***<A4> Table overflow
+;
+RETA    RTS
+;
+; Error routine
+;
+ERRORA  PLA
+        PLA
+        JSR     ERRPRT       ; print ***<#>
+        JSR     NOUT         ; print line n#
+        LDA     #$00
+        STA     OP           ; clear object code
+        STA     OP+1
+        STA     OP+2
+        LDA     #$02
+        STA     LENGTH
+        LDA     PRFLAG
+        PHA
+        LDA     #$00         ; print line
+        STA     PRFLAG
+        LDX     PASS
+        BNE     PASONE
+        JSR     PRINT
+        BEQ     PASTWO
+PASONE  JSR     PRBUFA
+PASTWO  PLA
+        STA     PRFLAG
+        JSR     PCADJ
+        JMP     ERRTRY       ; continue assembly
+;
+; decode op-code/address mode
+;
+DECODE  LDX     #$09
+NEXT    LDA     AD
+        CMP     TABLL,X
+        BEQ     LEFT
+NEXTX   DEX
+        BPL     NEXT
+        BRK                  ; ***<E2> ADDRES MODE NOT FOUND
+;
+LEFT    LDA     AD+1
+        CMP     TABLR,X
+        BNE     NEXTX
+        STX     ADM          ; ADM = index to TABLL,R
+;
+        CPX     #$00
+        BNE     NOTIM
+        LDY     #$37         ; in limit
+        BNE     YIN
+;
+NOTIM   LDY     #$3F
+YIN     LDA     POP          ; get instruction
+        CMP     MNL,Y
+        BNE     NEXTYD       ; get instruction code from MNL, MNR
+        LDA     POP+1
+        CMP     MNR,Y
+        BEQ     HERE
+NEXTYD  DEY
+        BPL     YIN
+        BRK                  ; ***<07> unrec instruction
+HERE    TYA
+        CMP     #$35         ; check for errors
+        BNE     ORDIN
+        CPX     #$06
+        BEQ     VERIF
+;
+ORDIN   CMP     #PCLO
+        BNE     ORDB
+        CPX     #$07
+        BEQ     VERIF        ; (LDXY)
+;
+ORDB    CMP     LOM,X
+        BCC     ERRI
+        CMP     HIM,X
+        BCC     VERIF
+ERRI    BRK                  ; ***<23> illegal address mode
+;
+VERIF   CPY     #$30
+        BPL     TTWO
+        LDA     FMTA,X       ; decode oplength
+        BNE     XX
+TTWO    LDA     FMTB,X
+XX      STA     TMP3C
+        AND     #$07
+        STA     LENGTH
+;
+        TYA
+        LDX     #$03
+ROTA    ROL     TMP3C
+        ROL     A
+        DEX                  ; encode opcode
+        BNE     ROTA
+        BCC     OUTA
+        ROL     TMP3C
+        ROL     A
+        BCS     SETB
+        BPL     OUTB
+SETB    ROL     TMP3C
+        ROL     A
+        BCC     OKC
+        AND     #$FD
+OKC     RTS
+OUTA    AND     #$F8
+        RTS
+OUTB    AND     #$70
+        ORA     #$8A
+        RTS
+;
+; routine to fix odd lengths
+;
+ADJLTH  LDX     LENGTH
+        CPX     #$03         ; (6 is dummy length)
+        BMI     NOT6
+        LDA     OP
+        CMP     #$20         ; JSR
+        BEQ     ABS
+        AND     #$1F
+        CMP     #$10
+        BNE     NTREL        ; relative op
+        LDX     #$01
+        BNE     STOREA
+NTREL   AND     #$0F
+        CMP     #$0B         ; >XB
+        BPL     ABS
+        LDX     #$00
+        BEQ     STOREA
+ABS     LDX     #$02
+STOREA  STX     LENGTH
+NOT6    RTS
+;
+; Adjust PC
+;
+PCADJ   LDA     LENGTH
+        BMI     RETPCA
+        SEC                  ; PC = PC + length + 1
+        ADC     PCLO
+        STA     PCLO
+        LDA     PCHI
+        ADC     #$00
+        STA     PCHI
+RETPCA  RTS
+;
+; get hex value for argument
+;
+GETARG  LDA     ARGIN
+        CMP     #' '
+        BEQ     RETPCA       ; No arg
+        CMP     #'$'
+        BEQ     GHEX         ; hex arg
+        CMP     #'''
+        BEQ     ASCI         ; ascii arg
+        LDA     #$38
+        STA     SXL          ; symbolic arg
+        LDA     #$00
+        STA     $44
+        JSR     FNDSBL       ; look it up
+        BEQ     OKSA
+        BRK                  ; ***<A8> undefined symbol
+;
+OKSA    LDA     (SLO),Y
+        STA     OP+1
+        INY
+        LDA     (SLO),Y      ; symbol value
+        STA     OP+2
+;
+        LDY     YCOM
+        LDA     BUFFER,Y
+        CMP     #'/'
+        BEQ     ONE
+        CMP     #'+'
+        BEQ     POFF
+        CMP     #'-'
+        BNE     RETPCA
+        DEC     OP+2
+POFF    AND     #$02
+        PHA
+        INY
+        LDA     BUFFER,Y     ; get offset
+        INY
+        LDX     BUFFER,Y
+        JSR     PACKX
+        PLP
+        BEQ     PLUSO
+        EOR     #$FF
+        SEC
+PLUSO   LDX     #$09
+        JMP     DADA+1
+ASCI    LDA     ARGIN+1      ; 16 bit calculation
+        STA     OP+2         ; ASCII data
+        BNE     ONE
+;
+GHEX    LDA     ARGIN+1      ; hex data
+        LDX     ARGIN+2
+        JSR     PACKX
+        STA     OP+2
+        LDA     ARGIN+3
+        LDX     ARGIN+4
+        JSR     PACKX
+        BEQ     TWOA
+ONE     LDA     OP+2
+TWOA    STA     OP+1
+        RTS
+;
+; routine to print listing
+;
+PRINT   INC     PGN
+        BMI     OKPAG
+        LDA     #CR          ; CR instead of form feed
+        JSR     OUTCHA
+        JSR     CRLFA
+;
+        LDY     #$00
+TIT     LDA     TITLE,Y      ; title
+        JSR     OUTCHA
+        INY
+        CPY     #$06
+        BNE     TIT
+;
+        LDY     #$23
+MESSPR  LDA     MESSG,Y      ; header
+        CMP     #$40
+        BEQ     DUMMES
+        JSR     OUTCHA
+        INY
+        BNE     MESSPR
+;
+DUMMES  LDA     PAGE         ; page number
+        SED
+        CLC
+        ADC     #$01
+        STA     PAGE
+        CLD
+        JSR     HEXR
+        LDY     #$03         ; skip 4 lines
+CRA     JSR     CRLFA
+        DEY
+        BNE     CRA
+        LDA     #$C3         ; lines per page
+        STA     PGN
+;
+OKPAG   JSR     CRLFA
+        LDA     NHI
+        JSR     HEXR         ; print line number
+        LDA     NLO
+        JSR     HEXR
+        LDA     #$3A
+        JSR     OUTCHA
+        JSR     OUTSPA
+;
+        LDA     OPIN
+        CMP     #' '
+        BNE     NOCOMN
+;
+        LDY     #$0E
+OUTS    JSR     OUTSPA       ; comment line
+        DEY
+        BPL     OUTS
+        BMI     COMNT
+;
+NOCOMN  LDA     PCHI
+        JSR     HEXR         ; PC
+        LDA     PCLO
+        JSR     HEXR
+        JSR     OUTSPA
+;
+        LDA     OP
+        LDX     LENGTH       ; object
+        JSR     OUTSTR
+        LDA     OP+1
+        LDX     LENGTH
+        DEX
+        JSR     OUTSTR
+        LDA     OP+2
+        LDX     LENGTH
+        DEX
+        DEX
+        JSR     OUTSTR
+;
+PRBUFA  JSR     OUTSPA
+        LDY     #$00
+OUTP    CPY     #$06
+        BEQ     SPCE
+        CPY     #$0B
+        BNE     NOSPA
+SPCE    JSR     OUTSPA       ; format label, op & arg
+NOSPA   LDA     LABEL,Y
+        JSR     OUTCHA
+        INY
+        CPY     #$11
+        BNE     OUTP
+        JSR     OUTSPA
+COMNT   LDY     YCOM         ; comment
+;
+LDY     LDA     BUFFER,Y
+        CMP     #CR
+        BEQ     RETX
+        JSR     OUTCHA
+        INY
+        BNE     LDY
+RETX    RTS
+;
+; routine to print objectcode or space
+;
+OUTSTR  BMI     DONE
+        LDY     #$00
+        INC     PCALO
+        BNE     XOT
+        INC     PCAHI
+XOT     STA     (PCALO),Y
+        JSR     HEXR
+        JMP     OUTSPA
+DONE    JSR     OUTSPA
+        JSR     OUTSPA
+        JMP     OUTSPA
+;
+; relative branch calculation
+;
+RELAD   LDA     OP
+        CMP     #$DA
+        BEQ     EQU          ; = pseudo op
+        AND     #$1F
+        CMP     #$10         ; rel op
+        BNE     RETREL
+;
+        LDA     OP+1
+        SEC
+        SBC     #$02         ; calculate offset
+        PHA
+        LDA     OP+2
+        SBC     #$00
+        STA     OP+2
+        PLA
+        SEC
+        SBC     PCLO
+        STA     OP+1
+        LDA     OP+2
+        SBC     PCHI
+        LDA     OP+1
+        BCS     PLUS
+        BMI     RETREL
+;
+EREL    BRK                  ; ***<F6> range error
+;
+PLUS    BMI     EREL
+RETREL  RTS
+EQU     LDA     OP+2         ; = pseaudo op
+        STA     OP
+        RTS
+;
+; Pasck ascii to hex
+;
+PACKX   JSR     PACKT        ; input in A & X
+        BNE     ERP
+        TXA
+        JSR     PACKT
+ERP     RTS
+;
+; Table for assembler
+;
+; Left hand mnemonic
+;
+MNL
+        .BYTE   $0A          ; BRK
+        .BYTE   $41          ; PHP
+        .BYTE   $0A          ; BPL
+        .BYTE   $0D          ; CLC
+        .BYTE   $2A          ; JSR
+        .BYTE   $41          ; PLP
+        .BYTE   $09          ; BMI
+        .BYTE   $4C          ; SEC
+        .BYTE   $4A          ; RTI
+        .BYTE   $41          ; PHA
+        .BYTE   $0A          ; BVC
+        .BYTE   $0D          ; CLI
+        .BYTE   $4A          ; RTS
+        .BYTE   $41          ; PLA
+        .BYTE   $0A          ; BVS
+        .BYTE   $4C          ; SEI
+        .BYTE   $80
+        .BYTE   $10          ; DEY
+        .BYTE   $08          ; BCC
+        .BYTE   $53          ; TYA
+        .BYTE   $30          ; LDY
+        .BYTE   $50          ; TAY
+        .BYTE   $08          ; BCC
+        .BYTE   $0D          ; CLV
+        .BYTE   $0E          ; CPY
+        .BYTE   $25          ; INY
+        .BYTE   $09          ; BNE
+        .BYTE   $0D          ; CLD
+        .BYTE   $0E          ; CPX
+        .BYTE   $25          ; INY
+        .BYTE   $08          ; BEQ
+        .BYTE   $4C          ; SED
+        .BYTE   $53          ; TXA
+        .BYTE   $53          ; TXS
+        .BYTE   $50          ; TAX
+        .BYTE   $52          ; TSX
+        .BYTE   $10          ; DEX
+        .BYTE   $F4          ; *
+        .BYTE   $39          ; NOP
+        .BYTE   $A8          ; =
+        .BYTE   $3E          ; ORA
+        .BYTE   $05          ; AND
+        .BYTE   $15          ; EOR
+        .BYTE   $04          ; ADC
+        .BYTE   $4E          ; STA
+        .BYTE   $30          ; LDA
+        .BYTE   $0D          ; CMP
+        .BYTE   $4C          ; SBC
+        .BYTE   $06          ; ASL
+        .BYTE   $49          ; ROL
+        .BYTE   $32          ; LSR
+        .BYTE   $49          ; ROR
+        .BYTE   $4E          ; STX
+        .BYTE   $30          ; LDX
+        .BYTE   $10          ; DEC
+        .BYTE   $25          ; INC
+        .BYTE   $3E          ; ORG
+        .BYTE   $09          ; BIT
+        .BYTE   $29          ; JMP
+        .BYTE   $29          ; JMI
+        .BYTE   $4E          ; STY
+        .BYTE   $30          ; LDY
+        .BYTE   $0E          ; CPY
+        .BYTE   $0E          ; CPX
+;
+; Right half mnemonic
+;
+MNR
+        .BYTE   $4B          ; BRK
+        .BYTE   $10          ; PHP
+        .BYTE   $0C          ; BPL
+        .BYTE   $83          ; CLC
+        .BYTE   $72          ; JSR
+        .BYTE   $90          ; PLP
+        .BYTE   $A9          ; BMI
+        .BYTE   $A3          ; SEC
+        .BYTE   $89          ; RTI
+        .BYTE   $01          ; PHA
+        .BYTE   $C3          ; BVC
+        .BYTE   $89          ; CLI
+        .BYTE   $93          ; RTS
+        .BYTE   $81          ; PLA
+        .BYTE   $D3          ; BVS
+        .BYTE   $A9          ; SEI
+        .BYTE   $00
+        .BYTE   $B9          ; DEY
+        .BYTE   $63          ; BCC
+        .BYTE   $21          ; TYA
+        .BYTE   $99          ; LDY
+        .BYTE   $39          ; TAY
+        .BYTE   $73          ; BCC
+        .BYTE   $96          ; CLV
+        .BYTE   $19          ; CPY
+        .BYTE   $D9          ; INY
+        .BYTE   $C5          ; BNE
+        .BYTE   $84          ; CLD
+        .BYTE   $18          ; CPX
+        .BYTE   $D8          ; INY
+        .BYTE   $B1          ; BEQ
+        .BYTE   $A4          ; SED
+        .BYTE   $01          ; TXA
+        .BYTE   $13          ; TXS
+        .BYTE   $38          ; TAX
+        .BYTE   $78          ; TSX
+        .BYTE   $B8          ; DEX
+        .BYTE   $00          ; *
+        .BYTE   $F0          ; NOP
+        .BYTE   $00          ; =
+        .BYTE   $41          ; ORA
+        .BYTE   $C4          ; AND
+        .BYTE   $F2          ; EOR
+        .BYTE   $83          ; ADC
+        .BYTE   $81          ; STA
+        .BYTE   $81          ; LDA
+        .BYTE   $B0          ; CMP
+        .BYTE   $43          ; SBC
+        .BYTE   $6C          ; ASL
+        .BYTE   $EC          ; ROL
+        .BYTE   $72          ; LSR
+        .BYTE   $F2          ; ROR
+        .BYTE   $98          ; STX
+        .BYTE   $98          ; LDX
+        .BYTE   $A3          ; DEC
+        .BYTE   $C3          ; INC
+        .BYTE   $47          ; ORG
+        .BYTE   $34          ; BIT
+        .BYTE   $B0          ; JMP
+        .BYTE   $A9          ; JMI
+        .BYTE   $99          ; STY
+        .BYTE   $99          ; LDY
+        .BYTE   $19          ; CPY
+        .BYTE   $18          ; CPX
+;
+; Mode formats
+;
+FMTA
+        .BYTE   $49
+        .BYTE   $29
+        .BYTE   $48
+        .BYTE   $6E
+        .BYTE   $89
+        .BYTE   $A9
+        .BYTE   $CA
+        .BYTE   $EA
+        .BYTE   $A9
+        .BYTE   $09
+;
+; FORMAT B
+;
+FMTB
+        .BYTE   $11
+        .BYTE   $31
+        .BYTE   $50
+        .BYTE   $76
+        .BYTE   $91
+        .BYTE   $B1
+        .BYTE   $F2
+        .BYTE   $F2
+        .BYTE   $B1
+        .BYTE   $11
+;
+; Left Address mode
+;
+TABLL
+        .BYTE   $49          ; IM
+        .BYTE   $5A          ; Z
+        .BYTE   $41          ; A
+        .BYTE   $20
+        .BYTE   $49          ; IY
+        .BYTE   $5A          ; ZX
+        .BYTE   $41          ; AY
+        .BYTE   $41          ; AX
+        .BYTE   $5A          ; ZY
+        .BYTE   $49          ; IX
+;
+; Right addresss mode
+;
+TABLR
+        .BYTE   $4D
+        .BYTE   $20
+        .BYTE   $20
+        .BYTE   $20
+        .BYTE   $59
+        .BYTE   $58
+        .BYTE   $59
+        .BYTE   $58
+        .BYTE   $59
+        .BYTE   $58
+;
+; Low range
+;
+LOM
+        .BYTE   $14
+        .BYTE   $28
+        .BYTE   $30
+        .BYTE   $00
+        .BYTE   $28
+        .BYTE   $28
+        .BYTE   $28
+        .BYTE   $28
+        .BYTE   $34
+        .BYTE   $28
+; Hi range
+HIM
+        .BYTE   $36
+        .BYTE   $40
+        .BYTE   $34
+        .BYTE   $40
+        .BYTE   $30
+        .BYTE   $3E
+        .BYTE   $30
+        .BYTE   $39
+        .BYTE   $36
+        .BYTE   $30
+;
+; Disassembler special table
+;
+TABL
+        .BYTE   $38
+        .BYTE   $30
+        .BYTE   $28
+;
+; DSMBL Mode table
+;
+MODE
+        .BYTE   $40
+        .BYTE   $02
+        .BYTE   $43
+        .BYTE   $04
+        .BYTE   $40
+        .BYTE   $06
+        .BYTE   $40
+        .BYTE   $08
+        .BYTE   $40
+        .BYTE   $22
+        .BYTE   $43
+        .BYTE   $44
+        .BYTE   $40
+        .BYTE   $06
+        .BYTE   $40
+        .BYTE   $08
+        .BYTE   $40
+        .BYTE   $02
+        .BYTE   $43
+        .BYTE   $44
+        .BYTE   $40
+        .BYTE   $06
+        .BYTE   $40
+        .BYTE   $08
+        .BYTE   $40
+        .BYTE   $02
+        .BYTE   $43
+        .BYTE   $44
+        .BYTE   $40
+        .BYTE   $06
+        .BYTE   $40
+        .BYTE   $08
+        .BYTE   $00
+        .BYTE   $22
+        .BYTE   $44
+        .BYTE   $44
+        .BYTE   $40
+        .BYTE   $69
+        .BYTE   $44
+        .BYTE   $00
+        .BYTE   $11
+        .BYTE   $22
+        .BYTE   $44
+        .BYTE   $44
+        .BYTE   $40
+        .BYTE   $69
+        .BYTE   $44
+        .BYTE   $87
+        .BYTE   $10
+        .BYTE   $22
+        .BYTE   $44
+        .BYTE   $44
+        .BYTE   $40
+        .BYTE   $06
+        .BYTE   $40
+        .BYTE   $08
+        .BYTE   $10
+        .BYTE   $22
+        .BYTE   $44
+        .BYTE   $44
+        .BYTE   $40
+        .BYTE   $06
+        .BYTE   $40
+        .BYTE   $08
+        .BYTE   $A2
+        .BYTE   $14
+        .BYTE   $56
+        .BYTE   $78
+;
+; Message
+;
+MESSG
+        .BYTE   CR
+        .TEXT   "PASS 1"
+        .BYTE   EOF
+        .BYTE   CR
+        .TEXT   "PASS 2"
+        .BYTE   CR
+        .TEXT   "PRINT? "
+        .BYTE   EOF
+        .BYTE   CR
+        .TEXT   "SAVE ID= "
+        .BYTE   EOF
+        .TEXT   "    MICRO-WARE ASSEMBLER 65XX-1.0 PAGE "
+        .BYTE   EOF
+        .BYTE   CR
+        .TEXT   "    SYMBOL TABLE "
+        .BYTE   EOF
+        .BYTE   CR
+        .TEXT   "ID="
+        .BYTE   EOF
+        .BYTE   CR
+        .TEXT   "NEW?"
+        .BYTE   EOF
+        .BYTE   CR
+        .TEXT   "CLEAR"
+        .BYTE   EOF
+;
+;        .byte CR
+;        .text "PASS 1"
+;        .text @
+;        .byte CR
+;        .text "PASS 2"
+;        .byte CR
+;        .text "PRINT? "
+;        .text @
+;        .byte CR
+;        .text "SAVE ID= "
+;        .text @
+;        .text "    MICRO-WARE ASSEMBLER 65XX-1.0 PAGE "
+;        .text @
+;        .byte CR
+;        .text "    SYMBOL TABLE "
+;        .text @
+;        .byte CR
+;        .text "ID="
+;        .text @
+;        .byte CR
+;        .text "NEW?"
+;        .text @
+;        .byte CR
+;        .text "CLEAR"
+;        .text @
+;
+; ****************************
+; * MICRO-ADE Disassembler*(C)*
+; ****************************
+;
+DSMBLR  JSR     CRLF         ; CRLF
+        LDA     PCHI
+        LDX     PCLO
+        JSR     HEXAX        ; print PC
+;
+        LDX     #$00
+        LDA     (PCLO,X)     ; get OP
+        TAY
+        LSR     A
+        BCC     EVEN
+        LSR     A
+        BCS     ERRZ
+        CMP     #$22         ; hash mode
+        BEQ     ERRZ
+        AND     #$07         ; table index
+        ORA     #$80
+EVEN    LSR     A
+        TAX
+        LDA     MODE,X
+;
+        BCS     RIGHT
+        LSR     A
+        LSR     A
+        LSR     A
+        LSR     A            ; decode addres mode index
+RIGHT   AND     #$0F
+        BNE     GETFMT
+ERRZ    LDA     #$04
+        LDY     #$80         ; (error)
+GETFMT  TAX
+        STA     INDX
+;
+        STY     OP
+        DEX
+        JSR     TTWO
+        JSR     ADJLTH       ; obtain length
+;
+        TYA
+        AND     #$8F
+        TAX
+        TYA
+        LDY     #$00         ; format mnemonic table index
+        STY     AX
+        LSR     A
+        ROL     AX
+        LSR     A
+        ROL     AX
+        LSR     A
+        ROL     AX
+        BEQ     ZUT
+        LSR     A
+        LDY     #$20
+        CPX     #$8A
+        BEQ     Y
+        LSR     A
+        LSR     ARGIN
+        LDX     ARGIN
+        LDY     TABL,X
+Y       AND     #$07
+
+ZUT     STY     AX
+        ORA     AX
+        STA     AX
+        LDY     #$00
+        JSR     OUTSP
+
+LOOPD   LDA     (PCLO),Y
+        JSR     HEXOUT       ; print opcode
+        LDX     #$01
+LPX     JSR     OUTSPX
+        CPY     LENGTH
+        INY
+        BCC     LOOPD
+;
+        LDX     #03
+        CPY     #04
+        BCC     LPX
+        LDX     PCLO         ; print label
+        LDY     PCHI
+        LDA     #$06
+        STA     SPCNT
+        JSR     PSYMXY
+;
+        LDY     AX
+        LDA     MNL,Y
+        STA     AX
+        LSR     A            ; print mnemonic
+        LSR     A
+        JSR     ZUTP
+        LDA     MNR,Y
+        ROL     A
+        ROL     AX
+        ROL     A
+        ROL     AX
+        ROL     A
+        ROL     AX
+        LDA     AX
+        JSR     ZUTP
+        LDA     MNR,Y
+        JSR     ZUTP
+;
+        LDX     INDX         ; print address mode
+        LDA     TABLL-1,X
+        JSR     OUTCH
+        LDA     TABLR-1,X
+        JSR     OUTCH
+        JSR     OUTSP
+        LDX     LENGTH
+        DEX
+        BMI     NONE
+        BNE     TWZ
+;
+        LDY     #$01
+        LDA     OP
+        AND     #$1F
+        CMP     #$10
+        BNE     ZTREL
+;
+        LDA     (PCLO),Y
+        PHA
+        SEC
+        ADC     #$01
+        ADC     PCLO
+        TAX
+        LDA     PCHI
+        ADC     #$00
+        TAY
+        PLA
+        BPL     ZNE
+        DEY
+        JMP     ZNE
+;
+ZTREL   LDA     (PCLO),Y
+        TAX
+        DEY
+        BEQ     ZNE
+;
+TWZ     LDY     #$01
+        LDA     (PCLO),Y
+        TAX
+        INY
+        LDA     (PCLO),Y
+        TAY
+;
+ZNE     LDA     #$00
+        STA     SPCNT        ; print argument
+        JSR     PSYMXY
+NONE    JSR     PCADJ
+        RTS
+;
+; routine to print X spaces
+;
+OUTSPX  JSR     OUTSP
+        DEX
+        BNE     OUTSPX
+        RTS
+;
+ZUTP    AND     #$1F
+        ORA     #$40
+        JMP     OUTCH
+;
+; Print symbol of $XY
+;
+PSYMXY  STX     XCLO
+        STY     XCHI
+        JSR     SETSY
+;
+SRCH    LDY     #$04
+        LDA     (SLO),Y
+        CMP     XCLO
+        BNE     INC          ; search table
+        INY
+        LDA     (SLO),Y
+        CMP     $2A
+        BNE     INC
+        JMP     DPSYM        ; print table
+;
+INC     JSR     DADS
+        BCC     SRCH
+;
+        LDY     SPCNT
+        BNE     BLNK         ; no symbol in table, use $XY
+        LDA     #'$'
+        JSR     OUTCH
+        LDA     XCHI
+        LDX     XCLO
+        JSR     HEXAX
+        JSR     OUTSP
+;
+BLNK    JSR     OUTSP
+        DEY                  ; fill blanks
+        BPL     BLNK
+        RTS
+;
+; Filler? Contents of memory at merge objects?
+; Unused but present in dump, kept here to let the binary be byte correct
+;
+        .BYTE   $26
+        .BYTE   $FF
+        .BYTE   $E3          ;11100011
+        .BYTE   $FF          ;11111111
+        .BYTE   $EB          ;11101011
+;
+; *****************************
+; * Input and Output Routines *
+; * For the MCRO-ADE system   *
+; *****************************
+; IO org $2DC5 77.06.24
+;
+
+NOUT    LDA     NHI          ; Get HI N
+        LDX     NLO          ; get Lo N .. print them
+;
+; sub to print 2 hex bytes
+; first byte in A, second byte in X
+;
+HEXAX   JSR     HEXOUT       ; print accumulator
+        TXA                  ; get byte in X .. print it
+;
+; subroutine to print 2 hex bytes
+;
+HEXOUT  PHA                  ; save input
+        LSR     A            ; get upper nybble
+        LSR     A
+        LSR     A
+        LSR     A
+        JSR     HEX          ; print upper nybble
+        PLA                  ; get input back
+        AND     #$0F         ; get lower nybble
+;
+; subroutine to print 1 hex byte in A
+;
+HEX     CMP     #$0A         ; letter or number
+        CLC                  ; calculate ASCII
+        BMI     HEXA         ; if it is a number
+        ADC     #$07         ; add 7 to letter
+HEXA    ADC     #$30         ; add 30 to both
+        BNE     OUTCH        ; then print it
+;
+; Subroutine to print a backspace
+; if your terminal can't change to 5F to another character
+; another character to indicate deletes
+;
+        NOP                  ; (backspace not printed)
+        NOP
+        NOP
+        NOP
+;
+; subroutine to print carriage return and linefeed
+;
+CRLF    LDA     #CR          ; get CR character
+        BNE     OUTCH        ; and print it
+;
+; subroutine to print 2 hex bytes followed by a space
+;
+HEXSP   JSR     HEXAX        ; print 2 hex bytes
+;
+; subroutine to print a space
+;
+OUTSP   LDA     #$20         ; load space in A
+;
+; subroutine to print an ASCII character in A
+;
+OUTCH   STY     YTMP         ; hide Y
+        STX     XTMP         ; and X
+        CMP     #CR          ; is this a CR?
+        BNE     NOCR         ; skip LF
+;
+        LDX     PMODE        ; check pagemode flag
+        BNE     NOPG         ; skip if not on
+        INC     COUNTL       ; add 1 to lines printed
+        BNE     NOPG         ; skip if not end of screen
+;
+        JSR     INCH
+        CMP     #ESC         ; was escape key entered?
+        BNE     ON           ; if not continue in page mode
+        LDA     #$FF
+        STA     PMODE        ; turn off pagemode
+;
+ON      LDX     #$F0
+        STX     COUNTL       ; reset linecounter to -16
+;
+NOPG    LDA     #LF          ; print linefeed
+        JSR     NOCR         ; (remove if your termianl has auutoLF)
+;
+        LDA     #CR          ; this was CR remember              ;
+NOCR    JSR     OUTPUT       ; so print it
+;
+; routine to test for break during I/O
+;
+BRKTST  BIT     PAD          ; test input port A
+        BPL     BREAK        ; if PB7 is 0
+        LDX     XTMP         ; seek hidden X and Y
+        LDY     YTMP
+        RTS
+;
+BREAK   BIT     PAD          ; wait until key is released
+        BPL     BREAK
+        JMP     RESTRT       ; then go to editor
+;
+; routine to input an ASCII character
+; returns it in accumulator
+;
+INCH    STX     XTMP         ; hide X and Y
+        STY     YTMP
+        JSR     INPUT        ; call user input routine
+        AND     #$7F         ; strip parity bit
+        CMP     #CR          ; was input a Return?
+        BNE     NOCRIN       ; if not its OK
+        LDA     #LF          ; print LF with CR input
+        JSR     OUTPUT       ; skip this of AUTO LF on terminal
+        LDA     #CR          ; replace CR for RTS
+NOCRIN  BNE     BRKTST       ; return via breaktest
+;
+; subroutine to fill buffer from keyboard input
+;
+BUFIN   LDY     #$00         ; reset buffer counter
+INB     JSR     INCH         ; get character input
+        CMP     #BS          ; was it a backspace
+        BNE     ONIN         ; if not carry on
+        NOP                  ; (no backspace printed)
+        NOP
+        NOP
+        DEY                  ; backup in buffer
+        BPL     INB          ; and get it right this time
+        BRK                  ; error, backed up too far!
+;
+ONIN    CMP     #BSL         ; backslash will delete whole line
+        BNE     OKB
+        JSR     CRLF         ; print CRLF
+        JMP     BUFIN        ; and start all over
+;
+OKB     CMP     #CTRLE       ; was it CTRL-E?
+        BEQ     OVR          ; yes goto OVR function
+        STA     BUFFER,Y     ; just an ordinary character to RETPC
+        CMP     #CR          ; was this the end?
+        BEQ     ENDBU        ; yes so get out of here
+        INY                  ; increment pointer
+        CPY     #$3A         ; allow only 58 cars + 6 prompt = 64
+        BMI     INB          ; still some room for more
+        LDA     #CR          ; force CR to end of line
+        BNE     OKB          ; print it and put in buffer
+ENDBU   RTS                  ; all done
+;
+OVR     NOP                  ; (no backspace printed)
+        NOP
+        NOP
+                             ; necessary on some terminals)
+OVX     LDA     BUFFER,Y     ; get character in buffer
+        CMP     #CR          ; is it the end?
+        BEQ     INB          ; if so get new addition
+        JSR     OUTCH        ; show what it is
+        INY                  ; on to next character
+        CPY     #$3A         ; but don't get carried ways! BUF max 64
+        BNE     OVX          ; keep going
+        BEQ     INB          ; let him fix it up
+;
+; subroutine to print the buffer
+;
+PRBUF   LDY     #$00         ; reset the pointer
+PRNTB   LDA     BUFFER,Y     ; get a character
+        PHA                  ; hide it temporarily
+        JSR     OUTCH        ; print it
+        PLA                  ; seek it back
+        INY                  ; point to next character
+        CMP     #CR          ; was that the end of the buffer
+        BNE     PRNTB        ; no there must be more
+        RTS                  ; yes so return
+;
+;      ************************
+; **** User specified addresses *****
+;      ************************
+;
+PACKT   JMP     JPACKT       ; Junior pack ASCII in byte
+READ    JMP     JREAD        ; Junior cassette read routine
+WRITE   JMP     JWRITE       ; Junior cassette write routine
+INPUT   JMP     CINPUT       ; Junior GETCH, keyboard input routine
+OUTPUT  JMP     COUTPT       ; Junior OUTCH, printer output routine
+;
+; definition of SOURCF location
+;
+SOURCM  .BYTE   $35          ; SOURCF -1
+SOURCE  .BYTE   $36          ; SOURCF area of memory starts here
+SOURCF  .BYTE   $40          ; and ends just below here
+;
+; Definition of Symbol table location
+;
+SYMBOL  .BYTE   $30          ; Symbol table starts here
+ENDSYM
+SYMF    .BYTE   $36          ; and just below here
+;
+; Definition of object location
+;
+OBJECT  .BYTE   $02          ; The object will be assembled to here
+;
+; ****************************************
+; * KIM Cassette Read and Write routines *
+; ****************************************
+ERID    JSR     HEXOUT
+        JSR     OUTSP
+;
+; Cassette Read Subroutine
+;
+; Very similar to the read routine in the KIM-1
+; The LED display of incoming data adapted
+; from VUtape, a program by Jim Butterfield
+; from the KIM-1 User Notes.
+;
+CREAD   LDA     SBD2         ; turn on cassette #1 by
+        AND     #$FB         ; changing bit 2 to 0 in PIA port B
+        STA     SBD2
+        LDA     #$7F         ; turn on the KIM LED display
+        STA     PADD         ; by setting the DD register
+;
+        CLD                  ; just to be sure
+;
+        LDA     #$8D         ; set up VEB to save data
+        STA     VEB
+        JSR     INTVEB       ; in KIM ROM
+;
+        LDA     #$13         ; turn on input port from cassette
+        STA     SBD          ;
+;
+SYNC    JSR     RDBIT        ; start reading a bit at a time
+;
+        LSR     TMP          ; shift into TMP
+        ORA     TMP          ; and save it
+        STA     TMP          ; and save it
+        STA     SAD          ; place it on the LED
+;
+TST     CMP     #$16         ; is it a sync character?
+        BNE     SYNC         ; if not keep trying
+;
+        JSR     RDCHT        ; in sync, read a character
+        STA     SAD          ; display it on LED
+        CMP     #$2A         ; is it the start of data?
+        BNE     TST          ; if not loop again
+;
+        JSR     RDBYT        ; read the tape ID
+        CMP     ID           ; is this the right tape ID?
+        BNE     ERID         ; print it if wrong
+;
+        JSR     RDBYT        ; read the start address
+        JSR     CHKT         ; include it in checksum
+        STA     VEB+1        ; and save it in VEB
+        JSR     RDBYT        ; Read the hi part of the address
+        JSR     CHKT         ; include in checksum
+        STA     VEB+2        ; set it up in VEB
+;
+LOADIT  LDX     #$02         ; start to laod data as
+READIT  JSR     RDCHT        ; ASCII characters
+        CMP     #$2F         ; end of data symbol
+        BEQ     ENDRD        ; so wind it up
+;
+        JSR     PACKT        ; pack the ASCII into hex
+        BNE     SYNC         ; error in character read
+        DEX                  ; count to two
+        BNE     READIT       ; read second half
+;
+        JSR     CHKT         ; include in checksum
+        JSR     VEB          ; RETPC via VEB
+        JSR     INCVEB       ; increment RETPC address
+        JMP     LOADIT       ; and load next byte
+;
+ENDRD   JSR     RDBYT        ; read checksum from tape
+        CMP     CHKL         ; compare to calculated
+        BNE     SYNC         ; and start over if wrong
+        JSR     RDBYT        ; get second half of sum
+        CMP     CHKH         ; and do the same with it
+        BNE     SYNC
+
+        LDA     SBD2         ; turn off cassette bit 2
+        ORA     #$04         ; by setting bit 2 of PIA port
+        STA     SBD2
+        JMP     INIT         ; return via INIT (reset all ports)
+;
+; *** KIM Cassette Write Subroutine ***
+;
+; adapted from Supertape by Jim Butterfield
+; as published by in KIM-1 USer Notes (V T, N 2)
+;
+CWRITE  LDA     SBD2         ; turn on cassette #2
+        AND     #$F7         ; by setting bit 3 to 0
+        STA     SBD2         ; in PIA port B
+;
+        LDA     #$AD         ; setup VEB for save
+        STA     VEB          ;
+        JSR     INTVEB       ;
+;
+        LDA     #$27         ; set flag for SBD later
+        STA     GANG         ;
+;
+        LDA     #$BF         ; turn on output to cassette
+        STA     PBDD         ;
+;
+        LDX     #$F0         ; send 240 sync pulses (optimal recorder start/stop time)
+;
+        LDA     #$16         ; sync character
+        JSR     HIC          ; output X times
+;
+        LDA     #$2A         ; send start of data character
+        JSR     OUTCHT       ;
+;
+        LDA     ID           ; get ID
+        JSR     OUTBT        ; and send as byte
+;
+        LDA     SALX         ; send execution address
+        JSR     OUTBTC       ; with checksum calculation
+        LDA     SAHX         ; hi part too
+        JSR     OUTBTC
+;
+DUMPTA  JSR     VEB          ; get a byte of memory
+        JSR     OUTBTC       ; send and checksum it
+        JSR     INCVEB       ; point to next byte
+        LDA     VEB+1        ; check for end  against EAL
+        CMP     EAL
+        LDA     VEB+2        ; and EAH
+        SBC     EAH
+        BCC     DUMPTA       ; again if not end
+;
+        LDA     #$2F         ; end end of data character
+        JSR     OUTCHT       ; as char
+;
+        LDA     CHKL         ; send checksum lo and hi
+        JSR     OUTBT
+        LDA     CHKH
+        JSR     OUTBT
+        LDX     #$02         ; send 2 EOT characters
+        LDA     #$04
+        JSR     HIC
+;
+        LDA     SBD2         ; turn off cassette
+        ORA     #$08         ; by setting bit 3
+        STA     SBD2         ; of the control port
+        JMP     INIT         ; reset all ports
+;
+; subroutine to send X characters to tape
+;
+HIC     STX     TIC
+HICA    PHA
+        JSR     OUTCHT       ; send the character
+        PLA                  ; and get it back
+        DEC     TIC          ; to send again
+        BNE     HICA         ; until count = 0
+        RTS
+;
+OUTBTC  JSR     CHKT
+;
+; subroutine to send byte as two ASCII chars
+;
+OUTBT   PHA                  ; save byte
+        LSR     A            ; get upper nybble
+        LSR     A
+        LSR     A
+        LSR     A
+        JSR     HEXT         ; and send it
+        PLA                  ; return byte and sent lower nybble
+;
+;  subroutine to send one HEX char as ASCII
+;
+HEXT    AND     #$0F         ; cleanup data (lower nybble)
+        CMP     #$0A         ; change to ASCII
+        CLC
+        BMI     HEXAT
+        ADC     #$07         ; 37 to A..F
+HEXAT   ADC     #$30         ; 30 to 0..9
+;
+; subroutine to send one 8 bit byte
+;
+OUTCHT  LDY     #$08         ; eight bit count
+        STY     COUNT
+TRY     LDY     #$02         ; start at 3600 Hz
+        STY     TRIB         ;
+ZON     LDX     NPUL,Y       ; number if half cycles
+        PHA                  ; save char
+ZONA    BIT     TIMER        ; wait for end of cycle
+        BPL     ZONA         ; in tight loop
+;
+        LDA     TIMG,Y       ; setup timer
+        STA     TIMERD       ; change state of output port
+;
+        LDA     GANG         ;
+        EOR     #$80
+        STA     SBD
+;
+        STA     GANG         ; save state
+        DEX                  ; done all cycles?
+        BNE     ZONA
+;
+        PLA                  ; retrieve byte
+        DEC     TRIB         ; one more gone
+        BEQ     SETZ         ; the last one too
+        BMI     ROUT         ; even the last one went
+;
+        LSR     A            ; another bit to the carry
+        BCC     ZON          ; if it is not set
+SETZ    LDY     #$00         ; switch to 2400 Hz
+        BEQ     ZON          ; always
+;
+ROUT    DEC     COUNT        ; one bit sent
+        BNE     TRY          ; but more to go
+        RTS                  ; All over, go home
+;
+; Timing table
+;
+NPUL    .BYTE   $02          ;00000010
+TIMG    .BYTE   $C3          ;11000011
+        .BYTE   $03          ;00000011
+        .BYTE   $7E
+; If your recorder cannot handle this speed
+; you can slow down by changing NPUL and NPUL2
+; to one of the following        03       04
+;                                06       09
+; This is the KIM ROM speed      0C       12
+        .END

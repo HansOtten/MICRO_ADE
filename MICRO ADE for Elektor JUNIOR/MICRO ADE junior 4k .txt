@@ -1,0 +1,18 @@
+MADEJR4K.ASM is the 4K Junior version as ptasm source, with MADEJR4K.BIN and MADEJR4K.HEX. It assembles to exactly Micro_Ade_Junior_original_2000.BIN, byte for byte. Only 73 bytes in 19 places differ from your KIM-1 4K, so nearly every line in the source is the original with its comments. The changes are:
+
+Page $17 to page $1A: SAL..EAH are at $1A70–$1A73 and the IRQ vector at $1A7E. SAVX moved from $17E9 to zero page $65, which leaves a NOP after each of its three uses.
+Cassette PIA init: it's gone and the space is filled with NOPs.
+Break test: BRKTST and BREAK test bit 7 of Junior port A ($1A80) instead of SAD.
+Keys: BS ($08) deletes a character instead of DEL, and no backspace is printed. BACKSP and the backspace calls in BUFIN and OVR are now NOPs.
+Printer page: a new page prints CR instead of form feed, and the line count is $C3 instead of $C8 (61 lines instead of 56).
+I/O vectors:
+Vector	Junior routine	Address
+PACKT	JPACKT	$0D60
+READ	JREAD	$1496
+WRITE	JWRITE	$1476
+INPUT	JGETCH	$0D16
+OUTPUT	JOUTCH	$0D0B
+These GETCH/OUTCH addresses differ from the ones the 8K Junior uses ($12AE/$1334), so the two versions were probably built for different monitor or ROM versions.
+$25F8: like your KIM dump, this has $90, written as BCC ASMBLR1 with a comment, where the listing has LDY #$00.
+
+Because READ and WRITE now go to the Junior tape routines, the KIM CREAD/CWRITE code is still in the binary but never called. The memory map is the same as the KIM 4K.

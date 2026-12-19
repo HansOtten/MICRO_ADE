@@ -1,0 +1,3032 @@
+0001   0000             ;
+0002   0000             ;
+0003   0000             ;                       Micro- ADE
+0004   0000             ;
+0005   0000             ;                         for the
+0006   0000             ;
+0007   0000             ;                           6502
+0008   0000             ;
+0009   0000             ;
+0010   0000             ;                       ASSEMBLER
+0011   0000             ;
+0012   0000             ;                       DISASSEMBLER
+0013   0000             ;
+0014   0000             ;                       EDITOR
+0015   0000             ;
+0016   0000             ;
+0017   0000             ;
+0018   0000             ;                           By Peter R.Jennings
+0019   0000             ;
+0020   0000             ;
+0021   0000             ;
+0022   0000             ;          (C) Copyright, 1977. All Rights reserved.
+0023   0000             ;
+0024   0000             ;  Micro-ware Ltd
+0025   0000             ;
+0026   0000             ; Original version for KIM-1
+0027   0000             ;
+0028   0000             ; Original (C) by Peter Jennings 77.06.28
+0029   0000             ;
+0030   0000             ; Retyped from disassembly and source listing in Micro-Ade format
+0031   0000             ; in assembler syntax standard MOS Technology 
+0032   0000             ; as close as possible to original source, original comments.
+0033   0000             ; Checked for being byte exact to listings and dump in kimmicroade.pdf page 51
+0034   0000             ; Notes
+0035   0000             ;  - JSR BUFIN is two bytes lower in 'kimmicadeedit.pdf", dump is correct
+0036   0000             ;  - 25F8 reset symbol table in dump is 90 ORAIM, in source LDY A0(latest is correct)
+0037   0000             ; ZOUTSP in assembler = OUTSP in IO, correct in dump, 
+0038   0000             ; 
+0039   0000             ; Assembled with TASM 32 bit
+0040   0000             ; tasm -65 -b MICADE.asm MICADE.BIN
+0041   0000             ;
+0042   0000             ; Hans Otten, 2021
+0043   0000             ; Last update August 23 2021
+0044   0000             ; Status:
+0045   0000             ;  - base is disassembly of "micro ade printer version 4k", a version very close to original 
+0046   0000             ;    (adapted to ACIA, VT100 keys, parallel keyboard, H14 printer, core is original)
+0047   0000             ;  - assembles with ptasm, correct size 2000-2FFF, editor, assembler, I/o correct locations
+0048   0000             ;  - inconsistencies between the three parts resolved in naming labels, one source now
+0049   0000             ;  - I/O port finished, checked for source and binary equivalent to listing "kimmicadeio.pdf"
+0050   0000             ;
+0051   0000             ; *************************
+0052   0000             ; * MICRO ADE Text Editor * 
+0053   0000             ; *************************
+0054   0000             ;
+0055   2000             EDITOR   .org    $2000  ;  77.06.28
+0056   2000             ;
+0057   2000             ; Constants (added for readability)
+0058   2000             CR      = $0D           ; Carriage return
+0059   2000             LF      = $0A           ; Linefeed
+0060   2000             EOF     = $40           ; end of file symbol
+0061   2000             PROMPT  = $2D           ; prompt -
+0062   2000             ESC     = $1B           ; escape character
+0063   2000             DEL     = $7F           ; delete (replace with something more applicable like 08)
+0064   2000             BSL     = $5C           ; backslash \
+0065   2000             CTRLE   = $05           ; Control-E
+0066   2000             BSP     = $5F           ; backspace (replace with 08)
+0067   2000             ;
+0068   2000             ;   PAGE ZERO SYMBOLS
+0069   2000             ;
+0070   2000             BLO     = $10           ; WS pointer
+0071   2000             BHI     = $11      
+0072   2000             OBLO    = $12           ; WS pointer temp
+0073   2000             OBHI    = $13      
+0074   2000             LTH     = $14           ; Length of input buffer
+0075   2000             NLO     = $15           ; Current Line number
+0076   2000             NHI     = $16           ; 
+0077   2000             CTR     = $17           ; Number of input parameters
+0078   2000             LO      = $18           ; Input temp
+0079   2000             HI      = $19         
+0080   2000             LOPAR   = $1A          ; Command input parameters
+0081   2000             HIPAR   = $1D      
+0082   2000             LABEL   = $20           ; Symbol temp label input
+0083   2000             OPIN    = $26           ; Instruction input                        
+0084   2000             INDX    = $27           ; 
+0085   2000             SAVID   = $27           ; ID temporary
+0086   2000             SPCNT   = $28           ; Space count for disassembler 
+0087   2000             XCLO    = $29           ; Symbol table pointer for disassembler
+0088   2000             XCHI    = $2A           ; 
+0089   2000             AD      = $29           ; Address mode input
+0090   2000             ARGIN   = $2B           ; Argument input
+0091   2000             AX      = $2B           ; temporary data
+0092   2000             YCOM    = $31           ; Comment pointer
+0093   2000             PLAB    = $32           ; packed label 
+0094   2000             POP     = $36           ; packed instruction
+0095   2000             TMP3C   = $3C           ; Temporary data
+0096   2000             PCLO    = $3D           ; Assembly address
+0097   2000             PCHI    = $3E      
+0098   2000             SLO     = $3F           ; Symbol table pointer
+0099   2000             SHI     = $40      
+0100   2000             ELO     = $41           ; End of symbol table
+0101   2000             EHI     = $42      
+0102   2000             SXL     = $43           ; Temp symbol table pointer
+0103   2000             SXH     = $44
+0104   2000             ADM     = $45           ; Adderss mode
+0105   2000             LENGTH  = $46           ; Instruction length
+0106   2000             OP      = $47           ; Opcode (object byte 1)
+0107   2000             PCALO   = $4A           ; object output pointer
+0108   2000             PCAHI   = $4B   
+0109   2000             PASS    = $4C           ; pass flag
+0110   2000             PRFLAG  = $4D           ; Print flag
+0111   2000             SAVE    = $51           ; Save flag
+0112   2000             PAGE    = $55           ; Page number
+0113   2000             PGN     = $56           ; Line in pagemode
+0114   2000             TITLE   = $57           ; Title
+0115   2000             XLO     = $55           ; Table temp
+0116   2000             XHI     = $56           ;
+0117   2000             SAVIDB  = $5D           ; save ID in assembler
+0118   2000             CNT     = $54           ; symbol table counter
+0119   2000             SALX    = $60           ; START ADDRESS FOR CWRITE
+0120   2000             SAHX    = $61      
+0121   2000             ID      = $62           ; ID FOR CWRITE
+0122   2000             PMODE   = $63           ; Page mode flag
+0123   2000             COUNTL  = $64           ; Line count
+0124   2000             
+0125   2000             GANG    = $F0           ; CWRITE pulser
+0126   2000             TIC     = $F1           ; CWRITE Timer
+0127   2000             COUNT   = $F2           ; CWRITE counter
+0128   2000             TMP     = $F3           ; Temporary storage
+0129   2000             YTMP    = $F4
+0130   2000             XTMP    = $F5
+0131   2000             TRIB    = $FE           ; Cycle counter
+0132   2000             
+0133   2000             BUFFER  = $0100         ; I/O BUFFER
+0134   2000             ;
+0135   2000             ;   PAGE 17 DATA for KIM CREAD/CWRITE
+0136   2000             ; 
+0137   2000             SAL     = $17F5         ; Tape start address
+0138   2000             SAH     = $17F6
+0139   2000             EAL     = $17F7         ; Tape end address
+0140   2000             EAH     = $17F8
+0141   2000             SAVX    = $17E9         ; PACKT temporary
+0142   2000             ; 
+0143   2000             ; KIM ROM and PIA addresses
+0144   2000             ;
+0145   2000             SAD     = $1740         ; PIA data port A
+0146   2000             PADD    = $1741         ; PIA A data direction
+0147   2000             SBD     = $1742         ; PIA location port B data
+0148   2000             PBDD    = $1743         ; PIA B data direction
+0149   2000             TIMERD  = $1744         ; timer start
+0150   2000             TIMER   = $1747         ; timer status
+0151   2000             SAD2    = $1700         ; expansion port PIA A data 
+0152   2000             PADD2   = $1701         ; expansion port PIA A data direction
+0153   2000             SBD2    = $1702         ; expansion port PIA B data
+0154   2000             PBDD2   = $1703         ; expansion port PIA B data direction
+0155   2000             ;
+0156   2000             CHKL    = $17E7         ; checksum lo hi
+0157   2000             CHKH    = $17E8         ; checksum hi
+0158   2000             VEB     = $17EC         ; Volatile Execution Block
+0159   2000             INTVEB  = $1932         ; Init VEB subroutine
+0160   2000             CHKT    = $194C         ; Checksum routine
+0161   2000             INCVEB  = $19EA         ; Increment VEB subroutine
+0162   2000             RDBYT   = $19F3         ; Read Byte subroutine
+0163   2000             RDCHT   = $1A24         ; Read char routine
+0164   2000             RDBIT   = $1A41         ; Read bit subroutine
+0165   2000             INIT    = $1E8C         ; Reset PIA ports
+0166   2000             ;
+0167   2000             ; KIM vectors
+0168   2000             ;
+0169   2000             IRQVEC  = $17FE         ; KIM-1 IRQ/BRK vector
+0170   2000             ; 
+0171   2000             ; Cold start entry for Micro ADE
+0172   2000             ;
+0173   2000 D8                    CLD                   ; clear decimal
+0174   2001 20 E7 2D              JSR CRLF
+0175   2004             ;          
+0176   2004 A9 FF                 LDA #$FF              ; reset pagemode
+0177   2006 85 63                 STA PMODE
+0178   2008             ;
+0179   2008 A0 63                 LDY #$63               ; print New?
+0180   200A 20 94 27              JSR YSNO
+0181   200D D0 22                 BNE RESTRT            ; If no
+0182   200F 20 F4 23              JSR RESB
+0183   2012 A9 0D                 LDA #CR               ; format
+0184   2014 20 2F 24              JSR STORE             ; workspace
+0185   2017 20 28 24              JSR STORN             ; to CR 00 00 EOF
+0186   201A F0 06                 BEQ INCCLR
+0187   201C A0 00                 LDY #$00
+0188   201E A9 40       CLEAR     LDA #EOF      
+0189   2020 91 10                 STA (BLO),Y
+0190   2022 20 0D 25    INCCLR    JSR INCBUF
+0191   2025 A5 11                 LDA BHI
+0192   2027 CD A5 2E              CMP SOURCF
+0193   202A D0 F2                 BNE CLEAR   
+0194   202C             ;          
+0195   202C A0 69                 LDY #$69              ; Print Clear
+0196   202E 20 A0 27              JSR MESSY
+0197   2031             ;
+0198   2031             ; Warm start entry
+0199   2031             ;          
+0200   2031 20 E7 2D    RESTRT    JSR CRLF
+0201   2034 A2 FF                 LDX #$FF              ; reset Stack and modes
+0202   2036 9A                    TXS
+0203   2037 D8                    CLD
+0204   2038 58                    CLI
+0205   2039             ; 
+0206   2039 A9 04                 LDA #(ERROR & $FF)    ; setup IRQ to error routine  
+0207   203B 8D FE 17              STA IRQVEC
+0208   203E A9 24                 LDA #(ERROR >> 8)
+0209   2040 8D FF 17              STA IRQVEC + 1
+0210   2043 A9 0C                 LDA #$0C              ; turn on cassette PIA
+0211   2045 8D 03 17              STA PBDD2
+0212   2048 8D 02 17              STA SBD2
+0213   204B             ;          
+0214   204B A9 2D                 LDA #PROMPT
+0215   204D 20 F0 2D              JSR OUTCH
+0216   2050 20 41 2E              JSR BUFIN
+0217   2053             ;
+0218   2053             ; Routine to decode 1 to 3 hexadecimal input parameters
+0219   2053             ; and save them in LOPAR, HIPAR
+0220   2053             ;          
+0221   2053 A9 00                 LDA #$00
+0222   2055 A2 06                 LDX #$06
+0223   2057 95 19       GTCLR     STA HI,X              ; clear old parameters
+0224   2059 CA                    DEX
+0225   205A D0 FB                 BNE GTCLR
+0226   205C 85 17                 STA CTR 
+0227   205E             ;          
+0228   205E BD 00 01    GTA       LDA BUFFER,X
+0229   2061 C9 41                 CMP #'A'              ; skip over command
+0230   2063 30 03                 BMI REGETA
+0231   2065 E8                    INX
+0232   2066 D0 F6                 BNE GTA
+0233   2068             ;
+0234   2068 CA          REGETA    DEX
+0235   2069 A9 00       REGET     LDA #$00
+0236   206B 85 18                 STA LO
+0237   206D 85 19                 STA HI
+0238   206F 8D E9 17              STA SAVX
+0239   2072             ;          
+0240   2072 E8          NXT       INX
+0241   2073 BD 00 01              LDA BUFFER,X          ; buffer check  
+0242   2076 C9 0D                 CMP #CR               ; for delimiters
+0243   2078 F0 23                 BEQ COMMA
+0244   207A C9 20                 CMP #' '              
+0245   207C F0 F4                 BEQ NXT
+0246   207E C9 2C                 CMP #','
+0247   2080 F0 1B                 BEQ COMMA
+0248   2082             ;
+0249   2082 20 94 2E              JSR PACKT             ; pack
+0250   2085 D0 15                 BNE ERR
+0251   2087 A5 18                 LDA LO                ; four digits into HI,LO
+0252   2089 A0 04                 LDY #$04
+0253   208B 0A          ROT       ASL A
+0254   208C 26 19                 ROL HI
+0255   208E 88                    DEY
+0256   208F D0 FA                 BNE ROT
+0257   2091 0D E9 17              ORA SAVX
+0258   2094 85 18                 STA LO
+0259   2096 8C E9 17              STY SAVX
+0260   2099 4C 72 20              JMP NXT
+0261   209C             ;
+0262   209C 00          ERR       BRK                   ; ****<9E> command syntax
+0263   209D             ;
+0264   209D A4 17       COMMA     LDY CTR
+0265   209F 48                    PHA
+0266   20A0 A5 18                 LDA LO                ; save LOPAR(y)
+0267   20A2 99 1A 00              STA LOPAR,Y
+0268   20A5 A5 19                 LDA HI
+0269   20A7 99 1D 00              STA HIPAR,Y           ; HIPAR(Y)
+0270   20AA             ;          
+0271   20AA 68                    PLA
+0272   20AB E6 17                 INC CTR               ; end of input
+0273   20AD C9 0D                 CMP #CR
+0274   20AF D0 B8                 BNE REGET
+0275   20B1             ;
+0276   20B1 C6 17                 DEC CTR
+0277   20B3 D0 08                 BNE NOTON
+0278   20B5 A5 1A                 LDA LOPAR
+0279   20B7 85 1B                 STA LOPAR + 1          ; if only 1 input both same duplicate
+0280   20B9 A5 1D                 LDA HIPAR
+0281   20BB 85 1E                 STA HIPAR + 1
+0282   20BD AD 00 01    NOTON     LDA BUFFER
+0283   20C0 C9 41                 CMP #'A'              ; Add?
+0284   20C2 D0 2C                 BNE NOTA
+0285   20C4             ;
+0286   20C4             ; *** [Add] ***
+0287   20C4             ;
+0288   20C4 20 96 24              JSR FNDND             ; Find EOF
+0289   20C7 20 E6 23              JSR DECBUF            ; adjust it
+0290   20CA 20 E6 23              JSR DECBUF
+0291   20CD 20 E6 23              JSR DECBUF
+0292   20D0             ;          
+0293   20D0 A9 0D                 LDA #CR               ; change EOF to CR
+0294   20D2 A0 00                 LDY #$00
+0295   20D4 91 10                 STA (BLO),Y
+0296   20D6             ;          
+0297   20D6 20 E7 2D              JSR CRLF
+0298   20D9 20 88 24    NEXTAD    JSR PRNN              ; get input
+0299   20DC 20 28 24              JSR STORN
+0300   20DF 20 76 24              JSR LINE              ; save N and data
+0301   20E2 C9 40                 CMP #EOF
+0302   20E4 F0 05                 BEQ ENDAD
+0303   20E6 20 3F 24              JSR NADJ              ; N = N + 10
+0304   20E9 90 EE                 BCC NEXTAD
+0305   20EB 20 2F 24    ENDAD     JSR STORE
+0306   20EE F0 07                 BEQ RSTRTB
+0307   20F0             ;          
+0308   20F0 C9 4C       NOTA      CMP #'L'
+0309   20F2 D0 06                 BNE NOTL
+0310   20F4             ;
+0311   20F4             ; ***[LIST] ***
+0312   20F4             ;
+0313   20F4 20 67 23    LSFN      JSR LIST
+0314   20F7 4C 31 20    RSTRTB    JMP RESTRT
+0315   20FA             ;
+0316   20FA C9 49       NOTL      CMP #'I'
+0317   20FC D0 52                 BNE NOTI
+0318   20FE             ;
+0319   20FE             ;  *** [Insert] ***
+0320   20FE             ;
+0321   20FE 20 4F 24              JSR FNDLN             ; Find line N
+0322   2101 F8                    SED
+0323   2102 A5 15                 LDA NLO
+0324   2104 38                    SEC
+0325   2105 E9 10                 SBC #$10              ; N = N -10
+0326   2107 85 15                 STA NLO
+0327   2109 A5 16                 LDA NHI
+0328   210B E9 00                 SBC #$00
+0329   210D 85 16                 STA NHI
+0330   210F             ;
+0331   210F A9 01       AGN       LDA #$01
+0332   2111 20 41 24              JSR NADJA             ; N = N + 1
+0333   2114 A5 15                 LDA NLO
+0334   2116 C5 1A                 CMP LOPAR
+0335   2118 D0 01                 BNE INSRX
+0336   211A 00                    BRK                   ; ****<1C> Insertion overflow
+0337   211B             ;          
+0338   211B 20 88 24    INSRX     JSR PRNN
+0339   211E A5 15                 LDA NLO
+0340   2120 48                    PHA
+0341   2121 A5 16                 LDA NHI
+0342   2123 48                    PHA
+0343   2124 20 B2 24              JSR SPACE             ; create space for new line
+0344   2127 68                    PLA
+0345   2128 85 16                 STA NHI
+0346   212A 68                    PLA
+0347   212B 85 15                 STA NLO
+0348   212D             ;          
+0349   212D 20 28 24              JSR STORN             ; Store new line
+0350   2130 20 76 24              JSR LINE
+0351   2133 C9 40                 CMP #EOF
+0352   2135 D0 D8                 BNE AGN
+0353   2137             ;          
+0354   2137 A9 20                 LDA #' '
+0355   2139 20 2F 24              JSR STORE
+0356   213C A9 0D                 LDA #CR
+0357   213E 20 2F 24              JSR STORE
+0358   2141                       
+0359   2141 A5 15                 LDA NLO
+0360   2143 85 1A                 STA LOPAR             ; delete last line entered
+0361   2145 85 1B                 STA LOPAR + 1
+0362   2147 A5 16                 LDA NHI
+0363   2149 85 1D                 STA HIPAR
+0364   214B 85 1E                 STA HIPAR + 1
+0365   214D 4C 71 21              JMP DELFN
+0366   2150             ;          
+0367   2150 C9 4E       NOTI      CMP #'N'
+0368   2152 D0 19                 BNE NOTN
+0369   2154             ;
+0370   2154             ;  *** [Number] ***
+0371   2154             ;          
+0372   2154 20 F4 23              JSR RESB
+0373   2157 20 FB 24    NUMB      JSR LOAD              ; check for end
+0374   215A 30 18                 BMI ENDN
+0375   215C C9 40                 CMP #$40
+0376   215E F0 14                 BEQ ENDN
+0377   2160 C9 0D                 CMP #CR
+0378   2162 D0 F3                 BNE NUMB              ; Store N, N + 10
+0379   2164 20 3F 24              JSR NADJ
+0380   2167 20 28 24              JSR STORN
+0381   216A 4C 57 21              JMP NUMB
+0382   216D             ;           
+0383   216D C9 44       NOTN      CMP #'D'
+0384   216F D0 06                 BNE NOTD
+0385   2171             ;
+0386   2171             ;  ***[DELETE]***
+0387   2171             ;          
+0388   2171 20 A0 23    DELFN     JSR DELETE
+0389   2174 4C 31 20    ENDN      JMP RESTRT
+0390   2177             ;
+0391   2177 C9 43       NOTD      CMP #'C'
+0392   2179 D0 03                 BNE NOTC
+0393   217B             ;
+0394   217B             ; ***[Clear]***
+0395   217B             ;
+0396   217B 4C 00 20              JMP EDITOR
+0397   217E             ;          
+0398   217E C9 46       NOTC      CMP #'F'
+0399   2180 D0 09                 BNE NOTF
+0400   2182             ;
+0401   2182             ; ***[Fix]***
+0402   2182             ;
+0403   2182 20 67 23              JSR LIST
+0404   2185 20 A0 23              JSR DELETE
+0405   2188 4C 1B 21              JMP INSRX
+0406   218B             ;          
+0407   218B C9 57       NOTF      CMP #'W'
+0408   218D D0 0D                 BNE NOTW
+0409   218F             ;
+0410   218F             ; ***[WHERE]***
+0411   218F             ; 
+0412   218F 20 4F 24              JSR FNDLN             ; Find N
+0413   2192 A5 11       WOUT      LDA BHI
+0414   2194 A6 10                 LDX BLO
+0415   2196 20 EB 2D              JSR HEXSP             ; print address
+0416   2199 4C F4 20              JMP LSFN              ; list N
+0417   219C             
+0418   219C C9 53       NOTW      CMP #'S'
+0419   219E D0 5B                 BNE NOTS
+0420   21A0             ;          
+0421   21A0 20 A6 21              JSR SAVEX
+0422   21A3 4C 31 20              JMP RESTRT
+0423   21A6             ; 
+0424   21A6 A6 17       SAVEX     LDX CTR               ; address given?
+0425   21A8 E0 02                 CPX #$02
+0426   21AA F0 18                 BEQ SAVA
+0427   21AC                       
+0428   21AC 20 96 24    SAVEY     JSR FNDND
+0429   21AF A9 00                 LDA #$00
+0430   21B1 85 1B                 STA LOPAR + 1          ; setup parameters from workspace definition
+0431   21B3 AD A4 2E              LDA SOURCE            
+0432   21B6 85 1E                 STA HIPAR + 1
+0433   21B8 A5 10                 LDA BLO
+0434   21BA 69 06                 ADC #$06
+0435   21BC 85 1C                 STA LOPAR + 2
+0436   21BE A5 11                 LDA BHI
+0437   21C0 69 00                 ADC #$00
+0438   21C2 85 1F                 STA HIPAR + 2
+0439   21C4             ;          
+0440   21C4 A5 1B       SAVA      LDA LOPAR + 1          ; set up save parameters
+0441   21C6 8D F5 17              STA SAL
+0442   21C9 A5 1C                 LDA LOPAR + 2
+0443   21CB 8D F7 17              STA EAL
+0444   21CE A5 1E                 LDA HIPAR + 1
+0445   21D0 8D F6 17              STA SAH
+0446   21D3 A5 1F                 LDA HIPAR + 2
+0447   21D5 8D F8 17              STA EAH
+0448   21D8 A5 1E                 LDA HIPAR + 1
+0449   21DA A6 1B                 LDX LOPAR + 1
+0450   21DC 20 EB 2D              JSR HEXSP             ; print addresses
+0451   21DF A5 1F                 LDA HIPAR + 2
+0452   21E1 A6 1C                 LDX LOPAR + 2
+0453   21E3 20 EB 2D              JSR HEXSP
+0454   21E6             ;         
+0455   21E6 C6 62                 DEC ID
+0456   21E8 A5 1A                 LDA LOPAR
+0457   21EA F0 02                 BEQ WRITEA
+0458   21EC 85 62                 STA ID
+0459   21EE             ;          
+0460   21EE AD F5 17    WRITEA    LDA SAL
+0461   21F1 85 60                 STA SALX              ; call CWRITE
+0462   21F3 AD F6 17              LDA SAH
+0463   21F6 85 61                 STA SAHX
+0464   21F8 4C 9A 2E              JMP WRITE
+0465   21FB             ;
+0466   21FB C9 4D       NOTS      CMP #'M'
+0467   21FD F0 03                 BEQ MOVE
+0468   21FF 4C A4 22              JMP NOTM
+0469   2202             ;
+0470   2202             ; ***[MOVE]***
+0471   2202             ;           
+0472   2202 A5 1A       MOVE      LDA LOPAR
+0473   2204 85 18                 STA LO                ; Find 'TO' line
+0474   2206 A5 1D                 LDA HIPAR
+0475   2208 85 19                 STA HI
+0476   220A 20 4F 24              JSR FNDLN
+0477   220D D0 15                 BNE ERRM
+0478   220F A5 1B                 LDA LOPAR + 1
+0479   2211 85 1A                 STA LOPAR
+0480   2213 A5 1E                 LDA HIPAR + 1
+0481   2215 85 1D                 STA HIPAR
+0482   2217             ;
+0483   2217 A5 10       REMOVEA   LDA BLO
+0484   2219 85 12                 STA OBLO              ; Save "TO' address
+0485   221B A5 11                 LDA BHI
+0486   221D 85 13                 STA OBHI
+0487   221F             ;
+0488   221F 20 4F 24              JSR FNDLN             ; FInd "FROM" line
+0489   2222             ;
+0490   2222 F0 01                 BEQ OKLN
+0491   2224 00          ERRM      BRK                   ; ******<26> Illegal line
+0492   2225             ;
+0493   2225 A5 15       OKLN      LDA NLO
+0494   2227 C5 1A                 CMP LOPAR             ; Correct line?
+0495   2229 D0 28                 BNE NXTL
+0496   222B A5 16                 LDA NHI
+0497   222D C5 1D                 CMP HIPAR
+0498   222F D0 22                 BNE NXTL
+0499   2231             ;
+0500   2231 20 0D 25              JSR INCBUF            ; load buffer
+0501   2234 20 0D 25              JSR INCBUF
+0502   2237 20 DE 24              JSR BUFOUT
+0503   223A             ;          
+0504   223A 8A                    TXA
+0505   223B A8                    TAY
+0506   223C 88                    DEY
+0507   223D A5 12                 LDA OBLO              ; create space for line
+0508   223F 85 10                 STA BLO
+0509   2241 A5 13                 LDA OBHI
+0510   2243 85 11                 STA BHI
+0511   2245 20 B2 24              JSR SPACE
+0512   2248             ;
+0513   2248 A9 00                 LDA #$00
+0514   224A 20 2F 24              JSR STORE             ; Insert line
+0515   224D 20 2F 24              JSR STORE
+0516   2250 20 76 24              JSR LINE
+0517   2253             ;          
+0518   2253 A6 17       NXTL      LDX CTR
+0519   2255 E0 02                 CPX #$02
+0520   2257 D0 19                 BNE DUN
+0521   2259             ;          
+0522   2259 A9 01                 LDA #$01
+0523   225B 18                    CLC
+0524   225C F8                    SED
+0525   225D 65 1A                 ADC LOPAR             ; reset to search for next line
+0526   225F 85 1A                 STA LOPAR
+0527   2261 A5 1D                 LDA HIPAR
+0528   2263 69 00                 ADC #$00
+0529   2265 85 1D                 STA HIPAR
+0530   2267 D8                    CLD
+0531   2268 A5 1C                 LDA LOPAR + 2
+0532   226A C5 1A                 CMP LOPAR
+0533   226C A5 1F                 LDA HIPAR + 2
+0534   226E E5 1D                 SBC HIPAR
+0535   2270 B0 18                 BCS REMOVE
+0536   2272             ;          
+0537   2272 A2 FB       DUN       LDX #$FB
+0538   2274 B5 20       SHFT      LDA HIPAR +3,X
+0539   2276 95 1F                 STA HIPAR + 2,X
+0540   2278 E8                    INX
+0541   2279 D0 F9                 BNE SHFT
+0542   227B C6 17                 DEC CTR
+0543   227D D0 08                 BNE TWO
+0544   227F A5 1A                 LDA LOPAR
+0545   2281 85 1B                 STA LOPAR + 1
+0546   2283 A5 1D                 LDA HIPAR
+0547   2285 85 1E                 STA HIPAR + 1
+0548   2287 4C 71 21    TWO       JMP DELFN
+0549   228A             ;
+0550   228A A5 1A       REMOVE    LDA LOPAR
+0551   228C 48                    PHA
+0552   228D A5 1D                 LDA HIPAR             ; get baclk "TO" line
+0553   228F 48                    PHA
+0554   2290 A5 18                 LDA LO
+0555   2292 85 1A                 STA LOPAR
+0556   2294 A5 19                 LDA HI
+0557   2296 85 1D                 STA HIPAR
+0558   2298 20 4F 24              JSR FNDLN
+0559   229B 68                    PLA
+0560   229C 85 1D                 STA HIPAR
+0561   229E 68                    PLA
+0562   229F 85 1A                 STA LOPAR
+0563   22A1 4C 17 22              JMP REMOVEA           ; start over
+0564   22A4             ;          
+0565   22A4 C9 58       NOTM      CMP #'X'
+0566   22A6 D0 10                 BNE NOTX
+0567   22A8             ;
+0568   22A8             ; ***[EXECUTE]***
+0569   22A8             ;          
+0570   22A8 A5 1D                 LDA HIPAR
+0571   22AA 05 1A                 ORA LOPAR
+0572   22AC D0 03                 BNE GETADS
+0573   22AE 4C F8 25              JMP ASMBLR            ; assembler (was label MAIN)
+0574   22B1                       
+0575   22B1 A5 1D       GETADS    LDA HIPAR
+0576   22B3 85 1B                 STA LOPAR + 1
+0577   22B5 6C 1A 00              JMP (LOPAR)           ; execute
+0578   22B8                       
+0579   22B8 C9 50       NOTX      CMP #'P'
+0580   22BA D0 0C                 BNE NOTP
+0581   22BC             ; 
+0582   22BC             ; ***[PAGE MODE]***
+0583   22BC             ;         
+0584   22BC A5 63                 LDA PMODE
+0585   22BE 49 FF                 EOR #$FF              ; reset mode and counter
+0586   22C0 85 63                 STA PMODE
+0587   22C2 A9 F0                 LDA #$F0
+0588   22C4 85 64                 STA COUNTL
+0589   22C6 D0 26                 BNE RSTRTA
+0590   22C8             ;
+0591   22C8 C9 47       NOTP      CMP #'G'
+0592   22CA D0 11                 BNE NOTG
+0593   22CC              ;
+0594   22CC             ; ***[GET FILE]***
+0595   22CC             ;         
+0596   22CC A5 1A                 LDA LOPAR
+0597   22CE 85 62                 STA ID
+0598   22D0 20 97 2E    GETRD     JSR READ              ; CREAD
+0599   22D3             ;
+0600   22D3 E6 62                 INC ID
+0601   22D5 A5 1B                 LDA LOPAR + 1          ; more files?
+0602   22D7 C5 62                 CMP ID
+0603   22D9 B0 F5                 BCS GETRD
+0604   22DB 90 11                 BCC RSTRTA
+0605   22DD             ;          
+0606   22DD C9 45       NOTG      CMP #'E'
+0607   22DF D0 10                 BNE NOTE
+0608   22E1             ;
+0609   22E1             ; ***[END]***
+0610   22E1             ;
+0611   22E1 20 96 24              JSR FNDND
+0612   22E4 A5 11                 LDA BHI
+0613   22E6 A6 10                 LDX BLO
+0614   22E8 20 EB 2D              JSR HEXSP             ; print address
+0615   22EB 20 C5 2D              JSR NOUT
+0616   22EE 4C 31 20    RSTRTA    JMP RESTRT
+0617   22F1             ;
+0618   22F1 C9 5A       NOTE      CMP #'Z'
+0619   22F3 D0 36                 BNE NOTZ
+0620   22F5             ;
+0621   22F5             ; ***[DISASSEMBLER]***
+0622   22F5             ;
+0623   22F5 A6 17                 LDX CTR
+0624   22F7 D0 06                 BNE TWIN              ; (2 pars)
+0625   22F9             ; 
+0626   22F9 A5 1A                 LDA LOPAR
+0627   22FB 05 1D                 ORA HIPAR
+0628   22FD F0 08                 BEQ CONT              ; (0 pars)
+0629   22FF             ;          
+0630   22FF A5 1A       TWIN      LDA LOPAR
+0631   2301 85 3D                 STA PCLO              ; set PC
+0632   2303 A5 1D                 LDA HIPAR
+0633   2305 85 3E                 STA PCHI
+0634   2307             ;
+0635   2307 A9 F0       CONT      LDA #$F0
+0636   2309 85 18                 STA LO
+0637   230B 20 7A 2C    TWX       JSR DSMBLR
+0638   230E A6 17                 LDX CTR               ; end of page?
+0639   2310 D0 0D                 BNE CHK
+0640   2312 E6 18                 INC LO
+0641   2314 30 F5                 BMI TWX
+0642   2316 20 2B 2E              JSR INCH
+0643   2319 C9 0D                 CMP #CR
+0644   231B D0 EA                 BNE CONT
+0645   231D                       
+0646   231D F0 CF       RSTRTC    BEQ RSTRTA
+0647   231F A5 3D       CHK       LDA PCLO
+0648   2321 C5 1B                 CMP LOPAR + 1
+0649   2323 A5 3E                 LDA PCHI
+0650   2325 E5 1E                 SBC HIPAR + 1
+0651   2327 90 E2                 BCC TWX               ; end address
+0652   2329 B0 C3                 BCS RSTRTA
+0653   232B             ;          
+0654   232B C9 54       NOTZ      CMP #'T'
+0655   232D D0 03                 BNE NOTT
+0656   232F             ;
+0657   232F             ; ***[TABLE]***
+0658   232F             ;
+0659   232F 4C 14 25              JMP TABLE
+0660   2332             ;          
+0661   2332 C9 52       NOTT      CMP #'R'
+0662   2334 D0 18                 BNE NOTR
+0663   2336             ;
+0664   2336             ; ***[REPRODUCE]***
+0665   2336             ;
+0666   2336 A5 1B                 LDA LOPAR + 1
+0667   2338 85 27                 STA SAVID
+0668   233A A5 1A       RDTWO     LDA LOPAR
+0669   233C 85 62                 STA ID                ; ID = LOPAR
+0670   233E 20 97 2E              JSR READ              ; copy file
+0671   2341 20 AC 21              JSR SAVEY
+0672   2344             ;
+0673   2344 E6 1A                 INC LOPAR
+0674   2346 A5 27                 LDA SAVID             ; last ID
+0675   2348 C5 1A                 CMP LOPAR
+0676   234A B0 EE                 BCS RDTWO
+0677   234C 90 A0                 BCC RSTRTA
+0678   234E             ;          
+0679   234E C9 42       NOTR      CMP #'B'
+0680   2350 D0 14                 BNE NOTB
+0681   2352             ;
+0682   2352             ; ***[BLOCKMOVE]***
+0683   2352             ;          
+0684   2352 A4 1C                 LDY LOPAR + 2          ; rearrange parameters
+0685   2354 A6 1B                 LDX LOPAR + 1
+0686   2356 A5 1D                 LDA HIPAR
+0687   2358 86 1D                 STX HIPAR
+0688   235A 85 1B                 STA LOPAR + 1
+0689   235C 88          JLP       DEY
+0690   235D B1 1A                 LDA ($1A),Y           ; move block
+0691   235F 91 1D                 STA (HIPAR),Y
+0692   2361 98                    TYA
+0693   2362 D0 F8                 BNE JLP
+0694   2364 F0 B7                 BEQ RSTRTC
+0695   2366             ;          
+0696   2366 00          NOTB      BRK                   ; *****<68> command error
+0697   2367             ;
+0698   2367             ;        ******************
+0699   2367             ;     ***EDITOR SUBROUTINES*** 
+0700   2367             ;        ******************
+0701   2367             ;
+0702   2367             ; List 1 or more lines given by LOPAR, HIPAR
+0703   2367             ;
+0704   2367             ;
+0705   2367 20 4F 24    LIST      JSR FNDLN
+0706   236A A5 1D                 LDA HIPAR
+0707   236C 05 1A                 ORA  LOPAR            ; argument?
+0708   236E D0 06                 BNE PARAMS
+0709   2370             ;
+0710   2370 A9 99                 LDA #$99
+0711   2372 85 1E                 STA HIPAR + 1
+0712   2374 85 1B                 STA LOPAR + 1
+0713   2376             ;
+0714   2376 20 FB 24    PARAMS    JSR LOAD
+0715   2379 85 16                 STA NHI
+0716   237B 20 FB 24              JSR LOAD
+0717   237E 85 15                 STA NLO
+0718   2380             ;          
+0719   2380 A5 1B                 LDA LOPAR + 1
+0720   2382 C5 15                 CMP NLO               ; all done?
+0721   2384 A5 1E                 LDA HIPAR + 1
+0722   2386 E5 16                 SBC NHI
+0723   2388 90 15                 BCC RETL
+0724   238A             ;         
+0725   238A 20 C5 2D              JSR NOUT              ; print N
+0726   238D A9 3A                 LDA #':'
+0727   238F 20 F0 2D              JSR OUTCH
+0728   2392 20 EE 2D              JSR OUTSP
+0729   2395 20 DE 24              JSR BUFOUT            ; fill buffer
+0730   2398 48                    PHA
+0731   2399 20 84 2E              JSR PRBUF             ; print buffer
+0732   239C 68                    PLA
+0733   239D 10 D7                 BPL PARAMS
+0734   239F 60          RETL      RTS
+0735   23A0             ; 
+0736   23A0             ; Delete routine
+0737   23A0             ;
+0738   23A0 20 4F 24    DELETE    JSR FNDLN             ; find end of line
+0739   23A3 10 33                 BPL ADL
+0740   23A5 60                    RTS
+0741   23A6             ;          
+0742   23A6 A0 02       DLN       LDY #$02
+0743   23A8 C8          GETY      INY
+0744   23A9 B1 10                 LDA (BLO),Y           ; count line length
+0745   23AB C9 0D                 CMP #CR
+0746   23AD F0 05                 BEQ CLOSE
+0747   23AF C9 40                 CMP #EOF
+0748   23B1 D0 F5                 BNE GETY
+0749   23B3 60                    RTS
+0750   23B4             ;          
+0751   23B4 84 14       CLOSE     STY LTH
+0752   23B6 A5 10                 LDA BLO
+0753   23B8 85 12                 STA OBLO
+0754   23BA A5 11                 LDA BHI
+0755   23BC 85 13                 STA OBHI
+0756   23BE             ;          
+0757   23BE A4 14       LOOP      LDY $14
+0758   23C0 B1 10                 LDA (BLO),Y           ; close line to EOF
+0759   23C2 A0 00                 LDY #$00
+0760   23C4 91 10                 STA (BLO),Y
+0761   23C6 20 0D 25              JSR INCBUF
+0762   23C9 AD A5 2E              LDA SOURCF
+0763   23CC C5 11                 CMP BHI
+0764   23CE D0 EE                 BNE LOOP
+0765   23D0             ;
+0766   23D0 A5 12                 LDA OBLO
+0767   23D2 85 10                 STA BLO
+0768   23D4 A5 13                 LDA OBHI
+0769   23D6 85 11                 STA BHI
+0770   23D8             ;          
+0771   23D8 A0 02       ADL       LDY #$02
+0772   23DA A5 1B                 LDA LOPAR + 1
+0773   23DC D1 10                 CMP (BLO),Y
+0774   23DE 88                    DEY
+0775   23DF A5 1E                 LDA HIPAR + 1
+0776   23E1 F1 10                 SBC (BLO),Y
+0777   23E3 B0 C1                 BCS DLN
+0778   23E5 60                    RTS
+0779   23E6             ;
+0780   23E6             ; Decrement pointer BLO, BHI
+0781   23E6             ;          
+0782   23E6 A5 10       DECBUF    LDA BLO
+0783   23E8 38                    SEC
+0784   23E9 E9 01                 SBC #$01
+0785   23EB 85 10                 STA BLO
+0786   23ED A5 11                 LDA BHI
+0787   23EF E9 00                 SBC #$00
+0788   23F1 85 11                 STA BHI
+0789   23F3 60                    RTS
+0790   23F4             ;
+0791   23F4             ; Reset pointer to start of workspace
+0792   23F4             ;          
+0793   23F4 A9 FF       RESB      LDA #$FF
+0794   23F6 85 10                 STA BLO
+0795   23F8 AD A3 2E              LDA SOURCM
+0796   23FB 85 11                 STA BHI
+0797   23FD A9 00                 LDA #$00
+0798   23FF 85 15                 STA NLO
+0799   2401 85 16                 STA NHI
+0800   2403 60                    RTS
+0801   2404             ;
+0802   2404             ; Print error message
+0803   2404             ;          
+0804   2404 68          ERROR     PLA                   ; Get return address
+0805   2405 68                    PLA
+0806   2406 20 0C 24              JSR ERRPRT
+0807   2409 4C 31 20              JMP RESTRT
+0808   240C              ;         
+0809   240C 48          ERRPRT    PHA
+0810   240D 20 E7 2D              JSR CRLF
+0811   2410 A0 0A                 LDY #LF
+0812   2412 A9 2A       STAR      LDA #'*'              ; Print ******<
+0813   2414 20 F0 2D              JSR OUTCH
+0814   2417 88                    DEY
+0815   2418 10 F8                 BPL STAR
+0816   241A A9 3C                 LDA #'<'
+0817   241C 20 F0 2D              JSR OUTCH
+0818   241F 68                    PLA
+0819   2420 20 CD 2D              JSR HEXOUT
+0820   2423 A9 3E                 LDA #'>'
+0821   2425 4C F0 2D              JMP OUTCH
+0822   2428             ;
+0823   2428             ; Store NLO, NHI
+0824   2428             ;          
+0825   2428 A5 16       STORN     LDA NHI
+0826   242A 20 2F 24              JSR STORE
+0827   242D A5 15                 LDA NLO
+0828   242F             ;
+0829   242F             ; Store one byte, check for overflow
+0830   242F             ;
+0831   242F 20 0D 25    STORE     JSR INCBUF
+0832   2432 AC A5 2E              LDY SOURCF
+0833   2435 C4 11                 CPY BHI
+0834   2437 D0 01                 BNE OKS
+0835   2439 00                    BRK                   ; ****<3B> Source overflow
+0836   243A             ;          
+0837   243A A0 00       OKS       LDY #$00
+0838   243C 91 10                 STA (BLO),Y
+0839   243E 60                    RTS
+0840   243F             ;          
+0841   243F             ; N=N+ 10    
+0842   243F             ;      
+0843   243F A9 10       NADJ      LDA #$10
+0844   2441 18          NADJA     CLC
+0845   2442 F8                    SED
+0846   2443 65 15                 ADC NLO               ; 16 bit decimal add
+0847   2445 85 15                 STA NLO
+0848   2447 A5 16                 LDA NHI
+0849   2449 69 00                 ADC #$00
+0850   244B 85 16                 STA NHI
+0851   244D D8                    CLD
+0852   244E 60                    RTS
+0853   244F             ;
+0854   244F             ; Find line N
+0855   244F             ;          
+0856   244F 20 F4 23    FNDLN     JSR RESB              ; reset pointer
+0857   2452             ;
+0858   2452 20 FB 24    LODE      JSR LOAD              ; look for CR
+0859   2455 30 1E                 BMI ENDF
+0860   2457 C9 0D                 CMP #CR
+0861   2459 D0 F7                 BNE LODE
+0862   245B              ;         
+0863   245B 20 FB 24              JSR LOAD
+0864   245E 85 16                 STA NHI               ; Get N
+0865   2460 20 FB 24              JSR LOAD
+0866   2463 85 15                 STA NLO
+0867   2465 C5 1A                 CMP  LOPAR            ; compare LOPAR, HIPAR
+0868   2467 A5 16                 LDA NHI
+0869   2469 E5 1D                 SBC HIPAR
+0870   246B 90 E5                 BCC LODE
+0871   246D 20 E6 23    ENDO      JSR DECBUF            ; adjust BLO, BHI
+0872   2470 20 E6 23              JSR DECBUF
+0873   2473 A9 00                 LDA #$00
+0874   2475 60          ENDF      RTS
+0875   2476             ;
+0876   2476             ; Store buffer in workspace
+0877   2476             ;
+0878   2476 A2 00       LINE      LDX #$00
+0879   2478 BD 00 01    STR       LDA BUFFER,X
+0880   247B C9 40                 CMP #$40
+0881   247D F0 08                 BEQ ENDLN
+0882   247F 20 2F 24              JSR STORE
+0883   2482 E8                    INX
+0884   2483 C9 0D                 CMP #CR               ; end of line
+0885   2485 D0 F1                 BNE STR
+0886   2487 60          ENDLN     RTS
+0887   2488             ;
+0888   2488             ; Prompt "N:" and input to buffer
+0889   2488             ;
+0890   2488 20 C5 2D    PRNN      JSR NOUT
+0891   248B A9 3A                 LDA #':'
+0892   248D 20 F0 2D              JSR OUTCH
+0893   2490 20 EE 2D              JSR OUTSP
+0894   2493 4C 41 2E              JMP BUFIN
+0895   2496             ;
+0896   2496             ; Find EOF record
+0897   2496             ;          
+0898   2496 20 F4 23    FNDND     JSR RESB
+0899   2499 20 FB 24    LD        JSR LOAD              ; look for first EOF character
+0900   249C C9 40                 CMP #EOF
+0901   249E D0 01                 BNE NOTEN
+0902   24A0 60                    RTS
+0903   24A1             ;          
+0904   24A1 C9 0D       NOTEN     CMP #CR
+0905   24A3 D0 F4                 BNE LD
+0906   24A5 20 FB 24              JSR LOAD
+0907   24A8 85 16                 STA NHI
+0908   24AA 20 FB 24              JSR LOAD              ; Get N
+0909   24AD 85 15                 STA NLO
+0910   24AF 4C 99 24              JMP LD
+0911   24B2             ;   
+0912   24B2             ; Create a space Y+3 characters long from BLO, BHI
+0913   24B2             ;       
+0914   24B2 C8          SPACE     INY
+0915   24B3 C8                    INY
+0916   24B4 C8                    INY
+0917   24B5 84 14                 STY LTH
+0918   24B7 A5 10                 LDA BLO               ; save BLO, BHI
+0919   24B9 85 12                 STA OBLO
+0920   24BB A5 11                 LDA BHI
+0921   24BD 85 13                 STA OBHI
+0922   24BF 20 96 24              JSR FNDND
+0923   24C2                       
+0924   24C2 A0 00       SPACEIT   LDY #$00
+0925   24C4 B1 10                 LDA (BLO),Y
+0926   24C6 A4 14                 LDY $14
+0927   24C8 91 10                 STA (BLO),Y
+0928   24CA 20 E6 23              JSR DECBUF
+0929   24CD CD A3 2E              CMP SOURCM
+0930   24D0 D0 01                 BNE NOERS
+0931   24D2 00                    BRK                   ; *****<D4> Moving below source!
+0932   24D3                       
+0933   24D3 C5 13       NOERS     CMP OBHI
+0934   24D5 D0 EB                 BNE SPACEIT
+0935   24D7 A5 10                 LDA BLO
+0936   24D9 C5 12                 CMP OBLO
+0937   24DB D0 E5                 BNE SPACEIT
+0938   24DD 60                    RTS
+0939   24DE             ;
+0940   24DE             ; Fill buffer with current line
+0941   24DE             ;
+0942   24DE A2 00       BUFOUT    LDX #$00
+0943   24E0 20 FB 24    LDX       JSR LOAD
+0944   24E3 9D 00 01              STA BUFFER,X
+0945   24E6 E8                    INX
+0946   24E7 E0 40                 CPX #$40              ; limit of 64 characters
+0947   24E9 10 08                 BPL OVFLOW
+0948   24EB             ;          
+0949   24EB C9 0D                 CMP #CR
+0950   24ED F0 0B                 BEQ ENDOT
+0951   24EF C9 40                 CMP #EOF
+0952   24F1 D0 ED                 BNE LDX
+0953   24F3             ;          
+0954   24F3 A9 0D       OVFLOW    LDA #CR
+0955   24F5 9D 00 01              STA BUFFER,X          ; ret n=1 of overflow
+0956   24F8 A9 FF                 LDA #$FF
+0957   24FA 60          ENDOT     RTS
+0958   24FB             ;
+0959   24FB             ; Load from workspace checking for EOF
+0960   24FB             ;
+0961   24FB 20 0D 25    LOAD      JSR INCBUF
+0962   24FE AC A5 2E              LDY SOURCF
+0963   2501 C4 11                 CPY BHI
+0964   2503 D0 03                 BNE NOEND
+0965   2505 A9 FF                 LDA #$FF              ; ret n=1 if EOF reached
+0966   2507 60                    RTS
+0967   2508             ;
+0968   2508 A0 00       NOEND     LDY #$00
+0969   250A B1 10                 LDA (BLO),Y
+0970   250C 60                    RTS
+0971   250D             ;
+0972   250D             ; Increment BLO, BHI
+0973   250D             ;
+0974   250D                       
+0975   250D E6 10       INCBUF    INC BLO
+0976   250F D0 02                 BNE RETI
+0977   2511 E6 11                 INC BHI
+0978   2513 60          RETI     RTS
+0979   2514             ;
+0980   2514             ; Symbol table routine
+0981   2514             ;
+0982   2514 A0 4B       TABLE     LDY #$4B              ; print "Symbol table"
+0983   2516 20 A0 27              JSR MESSY
+0984   2519 AD A6 2E              LDA SYMBOL
+0985   251C A2 00                 LDX #$00
+0986   251E 20 EB 2D              JSR HEXSP
+0987   2521 A5 42                 LDA EHI               ; start and end addresses
+0988   2523 A6 41                 LDX ELO
+0989   2525 20 C9 2D              JSR HEXAX
+0990   2528             ;
+0991   2528 A6 1A                 LDX  LOPAR
+0992   252A E0 02                 CPX #$02
+0993   252C F0 73                 BEQ LONLY             ; (T2 command)
+0994   252E             ;
+0995   252E 30 0A                 BMI SORT
+0996   2530             ;          
+0997   2530 A5 1B                 LDA LOPAR + 1
+0998   2532 85 41                 STA ELO               ; set ELO, EHI
+0999   2534 A5 1E                 LDA HIPAR + 1
+1000   2536 85 42                 STA EHI
+1001   2538 D0 67                 BNE LONLY
+1002   253A             ;
+1003   253A             ; bubble sort routine
+1004   253A             ;
+1005   253A 20 E6 25    SORT      JSR SETSY
+1006   253D A6 1A       LOOPT     LDX  LOPAR
+1007   253F D0 11                 BNE LOOPB
+1008   2541 A0 00                 LDY #$00
+1009   2543 B1 55       NEXTY     LDA (XLO),Y           ; compare for alpha sort
+1010   2545 D1 3F                 CMP (SLO),Y
+1011   2547 90 16                 BCC MOVX
+1012   2549 D0 25                 BNE LESS
+1013   254B C8                    INY
+1014   254C C0 04                 CPY #$04
+1015   254E D0 F3                 BNE NEXTY
+1016   2550 F0 1E                 BEQ LESS
+1017   2552             ;
+1018   2552 A0 04       LOOPB     LDY #$04
+1019   2554 B1 55                 LDA (XLO),Y
+1020   2556 D1 3F                 CMP (SLO),Y           ; prepare for address sort
+1021   2558 C8                    INY
+1022   2559 B1 55                 LDA (XLO),Y
+1023   255B F1 3F                 SBC (SLO),Y
+1024   255D B0 11                 BCS LESS
+1025   255F                       
+1026   255F A0 05       MOVX      LDY #$05
+1027   2561 B1 3F       MOVIT     LDA (SLO),Y           ; exchange symbols
+1028   2563 48                    PHA
+1029   2564 B1 55                 LDA (XLO),Y
+1030   2566 91 3F                 STA (SLO),Y
+1031   2568 68                    PLA
+1032   2569 91 55                 STA (XLO),Y
+1033   256B 88                    DEY
+1034   256C 10 F3                 BPL MOVIT
+1035   256E E6 54                 INC CNT
+1036   2570             ;          
+1037   2570 20 C1 27    LESS      JSR DADS              ; S=S+6
+1038   2573 A2 16                 LDX #$16
+1039   2575 20 C3 27              JSR DADX              ; X=X+6
+1040   2578 90 C3                 BCC LOOPT
+1041   257A             ;          
+1042   257A A6 54                 LDX CNT               ; Finished?
+1043   257C D0 BC                 BNE SORT
+1044   257E             ;
+1045   257E A9 00                 LDA #$00
+1046   2580 20 E6 25              JSR SETSY
+1047   2583 E6 54       PRNT      INC CNT
+1048   2585 30 07                 BMI PRNTX             ; print new line
+1049   2587 20 E7 2D              JSR CRLF
+1050   258A A9 FC                 LDA #$FC
+1051   258C 85 54                 STA CNT
+1052   258E             ;          
+1053   258E 20 A4 25    PRNTX     JSR PRSYM             ; print symbol and address
+1054   2591 A0 04                 LDY #$04
+1055   2593 B1 3F                 LDA (SLO),Y
+1056   2595 AA                    TAX
+1057   2596 C8                    INY
+1058   2597 B1 3F                 LDA (SLO),Y
+1059   2599 20 C9 2D              JSR HEXAX
+1060   259C 20 C1 27              JSR DADS
+1061   259F 90 E2                 BCC PRNT
+1062   25A1             ;
+1063   25A1 4C 31 20    LONLY     JMP RESTRT
+1064   25A4             ;
+1065   25A4             ; Routine to print 4 spaces and symbol address
+1066   25A4             ;
+1067   25A4 A0 04       PRSYM     LDY #$04
+1068   25A6 20 EE 2D    PRX       JSR OUTSP
+1069   25A9 88                    DEY
+1070   25AA D0 FA                 BNE PRX
+1071   25AC             ;       
+1072   25AC             ; Routine to print symbol
+1073   25AC             ;   
+1074   25AC A0 00       DPSYM     LDY #$00
+1075   25AE B1 3F       LOD       LDA (SLO),Y
+1076   25B0 99 20 00              STA LABEL,Y
+1077   25B3 C8                    INY
+1078   25B4 C0 04                 CPY #$04              ; unpack 4 bytes into 5 bits ASCII
+1079   25B6 D0 F6                 BNE LOD               ; for 6 char symbol
+1080   25B8 A0 06                 LDY #$06
+1081   25BA A2 06                 LDX #$06
+1082   25BC A9 00       A         LDA #$00
+1083   25BE 06 23       ROTT      ASL LABEL +3
+1084   25C0 26 22                 ROL LABEL + 2
+1085   25C2 26 21                 ROL LABEL + 1
+1086   25C4 26 20                 ROL LABEL
+1087   25C6 2A                    ROL A
+1088   25C7 29 1F                 AND #HIPAR + 2
+1089   25C9 CA                    DEX
+1090   25CA D0 F2                 BNE ROTT
+1091   25CC 18                    CLC
+1092   25CD 69 40                 ADC #$40
+1093   25CF C9 40                 CMP #$40              ; 40 = space
+1094   25D1 D0 02                 BNE NOSP
+1095   25D3 A9 20                 LDA #$20
+1096   25D5 20 F0 2D    NOSP      JSR OUTCH
+1097   25D8 A2 05                 LDX #$05
+1098   25DA C0 04                 CPY #$04              ; fill blank ts to end of characters
+1099   25DC D0 02                 BNE X
+1100   25DE A2 06                 LDX #$06
+1101   25E0 88          X         DEY
+1102   25E1 D0 D9                 BNE A
+1103   25E3 4C EE 2D              JMP OUTSP
+1104   25E6             ;
+1105   25E6             ; reset SLO. XLO
+1106   25E6             ;          
+1107   25E6 A9 00       SETSY     LDA #$00
+1108   25E8 85 3F                 STA SLO
+1109   25EA 85 54                 STA CNT
+1110   25EC A9 06                 LDA #$06
+1111   25EE 85 55                 STA XLO
+1112   25F0 AD A6 2E              LDA SYMBOL
+1113   25F3 85 40                 STA SHI
+1114   25F5 85 56                 STA XHI
+1115   25F7 60                    RTS
+1116   25F8             ;    
+1117   25F8             ; Assembler  77.06.28   
+1118   25F8             ; ***********************
+1119   25F8             ; * MICRO-ADE Assembler *
+1120   25F8             ; * (C) COPYRIGHT 1977  *
+1121   25F8             ; * MICRO-WARE LIMITED  *
+1122   25F8             ; * CANADA              *
+1123   25F8             ; ***********************
+1124   25F8                       
+1125   25F8 A0 00       ASMBLR    LDY #00               ; reset symbol table
+1126   25FA 84 41                 STY ELO
+1127   25FC AD A6 2E              LDA SYMBOL
+1128   25FF 85 42                 STA EHI 
+1129   2601             ;
+1130   2601             ; Entry without Symbol table reset
+1131   2601             ;          
+1132   2601 20 A0 27              JSR MESSY
+1133   2604 A9 FF                 LDA #$FF              ; set Pass 1
+1134   2606 85 4C                 STA PASS
+1135   2608 A0 5E       IDAS      LDY #$5E
+1136   260A 20 A0 27    GETID     JSR MESSY             ; Print ID         
+1137   260D E6 1C                 INC LOPAR + 2
+1138   260F A5 1F                 LDA HIPAR + 2          ; Auto ID
+1139   2611 C5 1C                 CMP LOPAR + 2
+1140   2613             ;
+1141   2613 90 0D                 BCC GETIT          
+1142   2615 A5 1C                 LDA LOPAR + 2
+1143   2617 85 62                 STA ID
+1144   2619 20 CD 2D              JSR HEXOUT            ; Print ID
+1145   261C 20 87 27              JSR CRLFA
+1146   261F 4C 53 26              JMP NOERID
+1147   2622             ;          
+1148   2622 20 41 2E    GETIT     JSR BUFIN
+1149   2625 AD 00 01              LDA BUFFER            ; input
+1150   2628 C9 0D                 CMP #CR
+1151   262A D0 03                 BNE NENDID
+1152   262C 4C E2 26              JMP ENDID
+1153   262F             ;          
+1154   262F AE 01 01    NENDID    LDX BUFFER + 1
+1155   2632 20 FD 2A              JSR PACKX             ; pack ID
+1156   2635 D0 18                 BNE ERID1
+1157   2637 85 1C                 STA LOPAR + 2
+1158   2639 85 62                 STA ID
+1159   263B AD 02 01              LDA BUFFER + 2
+1160   263E C9 2C                 CMP #','
+1161   2640 D0 11                 BNE NOERID            ; more than 1
+1162   2642 AD 03 01              LDA BUFFER + 3
+1163   2645 AE 04 01              LDX BUFFER + 4
+1164   2648 20 FD 2A              JSR PACKX             ; PAack ID 2
+1165   264B 85 1F                 STA HIPAR + 2
+1166   264D F0 04                 BEQ NOERID
+1167   264F             ;          
+1168   264F A0 67       ERID1     LDY #$67             ; print "?"
+1169   2651 D0 B7                 BNE GETID
+1170   2653                       ; 
+1171   2653 A5 62       NOERID    LDA ID
+1172   2655 F0 03                 BEQ OKRD
+1173   2657 20 97 2E              JSR READ              ; read file
+1174   265A             ;          
+1175   265A 20 F4 23    OKRD      JSR RESB              ; reset BLO
+1176   265D 20 0D 25              JSR INCBUF
+1177   2660 A9 FF                 LDA #$FF
+1178   2662 85 4A                 STA PCALO             ; object output reset
+1179   2664 AD A8 2E              LDA OBJECT            
+1180   2667 38                    SEC
+1181   2668 E9 01                 SBC #$01
+1182   266A 85 4B                 STA PCAHI
+1183   266C             ;
+1184   266C             ; Entry to continue from break
+1185   266C             ;  
+1186   266C A2 FF       ERRTRY    LDX #$FF              ; Reset stack and IRQ
+1187   266E 58                    CLI
+1188   266F 9A                    TXS
+1189   2670 A9 A4                 LDA #(ERRORA & $FF)
+1190   2672 8D FE 17              STA IRQVEC
+1191   2675 A9 28                 LDA #(ERRORA >> 8)
+1192   2677 8D FF 17              STA IRQVEC + 1
+1193   267A             ;          
+1194   267A 20 FB 24              JSR LOAD              ; Get N of line
+1195   267D 85 16                 STA NHI
+1196   267F 20 FB 24              JSR LOAD
+1197   2682 85 15                 STA NLO
+1198   2684 20 DE 24              JSR BUFOUT            ; Put line on buffer 
+1199   2687             ;
+1200   2687 30 26                 BMI ASMBLD
+1201   2689 20 D9 27              JSR INTRP             ; interpret input syntax
+1202   268C             ;
+1203   268C 20 D4 28              JSR DECODE            ; decode op
+1204   268F 85 47                 STA OP
+1205   2691 20 56 29              JSR ADJLTH
+1206   2694             ;          
+1207   2694 20 20 27              JSR SPECOP            ; check for pseudo-op
+1208   2697 A6 4C                 LDX PASS
+1209   2699 D0 0B                 BNE ONEX
+1210   269B 20 8B 29              JSR GETARG            ; interpret argument
+1211   269E             ;          
+1212   269E 20 CC 2A              JSR RELAD             ; calculate relative addresses
+1213   26A1             ; 
+1214   26A1 20 F9 29              JSR PRINT             ; print line
+1215   26A4 F0 03                 BEQ DNX
+1216   26A6             ;
+1217   26A6 20 59 28    ONEX      JSR ADDSYM            ; add symbol to table
+1218   26A9             ;
+1219   26A9 20 7B 29    DNX       JSR PCADJ             ; adjust PC
+1220   26AC             
+1221   26AC 4C 6C 26              JMP ERRTRY
+1222   26AF             ; 
+1223   26AF A6 4C       ASMBLD    LDX PASS              ; pass 2 = 0
+1224   26B1 D0 2C                 BNE IDXS
+1225   26B3             ;      
+1226   26B3 A6 51                 LDX SAVE
+1227   26B5 D0 28                 BNE IDXS
+1228   26B7 E6 5D                 INC SAVIDB            ; Save object code
+1229   26B9 A5 5D                 LDA SAVIDB
+1230   26BB 85 62                 STA ID
+1231   26BD 8E F5 17              STX SAL
+1232   26C0 AD A8 2E              LDA OBJECT
+1233   26C3 8D F6 17              STA SAH
+1234   26C6 A5 4A                 LDA  PCALO
+1235   26C8 69 01                 ADC #$01
+1236   26CA 8D F7 17              STA EAL
+1237   26CD A5 4B                 LDA PCAHI
+1238   26CF 69 00                 ADC #$00
+1239   26D1 8D F8 17              STA EAH
+1240   26D4 20 9A 2E              JSR WRITE
+1241   26D7             ;         
+1242   26D7 A5 3D                 LDA PCLO              ; reset object parameters
+1243   26D9 85 60                 STA SALX
+1244   26DB A5 3E                 LDA PCHI
+1245   26DD 85 61                 STA SAHX
+1246   26DF             ;
+1247   26DF 4C 08 26    IDXS      JMP IDAS              ; get next tape
+1248   26E2             ;
+1249   26E2 A5 4C       ENDID     LDA PASS
+1250   26E4 F0 37                 BEQ ENDB
+1251   26E6             ;
+1252   26E6             ; Entry for Pass 2
+1253   26E6             ;          
+1254   26E6 A9 00                 LDA #$00              ; pass = 2 (00)
+1255   26E8 85 4C                 STA PASS
+1256   26EA             ;
+1257   26EA A9 00                 LDA #$00
+1258   26EC 85 55                 STA PAGE
+1259   26EE 85 56                 STA PGN
+1260   26F0             ;
+1261   26F0 A0 08                 LDY #$08              ; print "PRINT:"
+1262   26F2 20 94 27              JSR YSNO
+1263   26F5 D0 02                 BNE NOPRT             ; set print flag
+1264   26F7 A9 00                 LDA #$00
+1265   26F9 85 4D       NOPRT     STA PRFLAG
+1266   26FB             ;
+1267   26FB A0 18       ERISD     LDY #$18              ; print "SAVE ID:"
+1268   26FD 20 A0 27              JSR MESSY
+1269   2700 20 41 2E              JSR BUFIN             ; input ID
+1270   2703 AD 00 01              LDA BUFFER
+1271   2706 C9 0D                 CMP #CR
+1272   2708 F0 0E                 BEQ NVSE
+1273   270A AE 01 01              LDX BUFFER + 1
+1274   270D 20 FD 2A              JSR PACKX             ; pack ID
+1275   2710 D0 E9                 BNE ERISD
+1276   2712 85 5D                 STA SAVIDB
+1277   2714 C6 5D                 DEC SAVIDB
+1278   2716 A9 00                 LDA #$00              ; set save flag
+1279   2718 85 51       NVSE      STA SAVE
+1280   271A 4C 08 26              JMP IDAS              ; assemble
+1281   271D             ;
+1282   271D 4C 31 20    ENDB      JMP RESTRT            ; return to editor
+1283   2720             ;
+1284   2720             ;     *********************
+1285   2720             ; *** ASSEMBLER SUBROUTINES***
+1286   2720             ;     *********************
+1287   2720             ; Pseudo operation decode
+1288   2720             ; 
+1289   2720             
+1290   2720 A5 47       SPECOP    LDA OP
+1291   2722 C9 0C                 CMP #$0C              ; 'ORG'
+1292   2724 D0 1D                 BNE NTPC
+1293   2726                    
+1294   2726 A2 05                 LDX #$05
+1295   2728 B5 20       MVTIT     LDA LABEL,X           ; setup title
+1296   272A 95 57                 STA TITLE,X
+1297   272C CA                    DEX
+1298   272D 10 F9                 BPL MVTIT
+1299   272F             ;          
+1300   272F 20 8B 29              JSR GETARG            ; decode argument
+1301   2732             ;
+1302   2732 A5 49                 LDA OP + 2            ; setup PC and save for assembly
+1303   2734 85 61                 STA SAHX
+1304   2736 85 3E                 STA PCHI
+1305   2738 A5 48                 LDA OP + 1
+1306   273A 85 60                 STA SALX
+1307   273C 85 3D                 STA PCLO
+1308   273E             ;          
+1309   273E A9 FF       LTHX      LDA #$FF              ; length = 0
+1310   2740 85 46                 STA LENGTH
+1311   2742 60                    RTS
+1312   2743             ;
+1313   2743 C9 80       NTPC      CMP #$80              ; comment line
+1314   2745 F0 F7                 BEQ LTHX
+1315   2747             ;
+1316   2747 C9 FA                 CMP #$FA              ; * operation
+1317   2749 F0 F3                 BEQ LTHX
+1318   274B             ;          
+1319   274B C9 4C                 CMP #$4C              ; skip some sepecila ops
+1320   274D F0 30                 BEQ RTO
+1321   274F C9 6C                 CMP #$6C
+1322   2751 F0 2C                 BEQ RTO
+1323   2753             ;
+1324   2753 29 0C                 AND #$0C              ; optimizable codes?
+1325   2755 C9 0C                 CMP #$0C
+1326   2757 D0 26                 BNE RTO
+1327   2759             ;
+1328   2759 A5 2B                 LDA ARGIN             ; check for $XXXX args       
+1329   275B C9 24                 CMP #$24
+1330   275D D0 0A                 BNE NOTDOL
+1331   275F             ;
+1332   275F A5 2C                 LDA ARGIN + 1
+1333   2761 05 2D                 ORA ARGIN + 2
+1334   2763 C9 30                 CMP #$30
+1335   2765 F0 10                 BEQ REDUCE
+1336   2767 D0 16                 BNE RTO
+1337   2769             ;
+1338   2769 A9 38       NOTDOL    LDA #$38              ; lookup symbolic argument
+1339   276B 85 43                 STA  SXL
+1340   276D 20 37 28              JSR FNDSBL
+1341   2770 D0 0D                 BNE RTO
+1342   2772             ;
+1343   2772 C8                    INY
+1344   2773 B1 3F                 LDA (SLO),Y           ; zero-page?
+1345   2775 D0 08                 BNE RTO
+1346   2777             ;
+1347   2777 A5 47       REDUCE    LDA OP                
+1348   2779 29 F7                 AND #$F7              ; optimize
+1349   277B 85 47                 STA OP
+1350   277D C6 46                 DEC LENGTH
+1351   277F 60          RTO       RTS
+1352   2780             ;
+1353   2780             ; Routine to print hex byte
+1354   2780             ;
+1355   2780 A6 4D       HEXR      LDX PRFLAG
+1356   2782 D0 FB                 BNE RTO
+1357   2784 4C CD 2D    HEXX      JMP HEXOUT
+1358   2787             ;
+1359   2787             ; print routines with print flag
+1360   2787             ;
+1361   2787 A9 0D       CRLFA     LDA #CR               ; CR and LF
+1362   2789 D0 02                 BNE OUTCHA
+1363   278B             ;
+1364   278B A9 20       OUTSPA    LDA #' '              ; space
+1365   278D             ;
+1366   278D A6 4D       OUTCHA    LDX PRFLAG
+1367   278F D0 EE                 BNE RTO
+1368   2791             ;
+1369   2791 4C F0 2D    OUTX      JMP OUTCH
+1370   2794             ;
+1371   2794             ; print messg(Y) and check for "YES" response 
+1372   2794             ;
+1373   2794 20 A0 27    YSNO      JSR MESSY
+1374   2797 20 41 2E              JSR BUFIN
+1375   279A AD 00 01              LDA BUFFER
+1376   279D C9 59                 CMP #'Y'
+1377   279F 60                    RTS
+1378   27A0             ;
+1379   27A0             ; print messg(Y)
+1380   27A0             ;
+1381   27A0             ;
+1382   27A0 B9 0A 2C    MESSY     LDA MESSG,Y
+1383   27A3 C8                    INY
+1384   27A4 C9 40                 CMP #EOF
+1385   27A6 F0 05                 BEQ ENDM
+1386   27A8 20 91 27              JSR OUTX
+1387   27AB D0 F3                 BNE MESSY
+1388   27AD 60          ENDM      RTS
+1389   27AE             ;
+1390   27AE             ; Get one word from buffer
+1391   27AE             ;
+1392   27AE B9 00 01    GET     LDA BUFFER,Y
+1393   27B1 C9 0D                 CMP #CR               ; end?
+1394   27B3 D0 03                 BNE ST
+1395   27B5 88                    DEY
+1396   27B6 A9 20                 LDA #' '              ; fill blanks
+1397   27B8 95 20       ST        STA LABEL,X
+1398   27BA E8                    INX
+1399   27BB C8                    INY
+1400   27BC C9 20                 CMP #' '              ; copy to delimiter (space)
+1401   27BE D0 EE                 BNE GET
+1402   27C0 60                    RTS
+1403   27C1             ;
+1404   27C1             ; 16 bit Add
+1405   27C1             ;
+1406   27C1 A2 00       DADS      LDX #$00
+1407   27C3 A9 06       DADX      LDA #$06
+1408   27C5 18          DADA      CLC
+1409   27C6 75 3F                 ADC SLO,X
+1410   27C8 95 3F                 STA SLO,X
+1411   27CA B5 40                 LDA SHI,X
+1412   27CC 69 00                 ADC #$00
+1413   27CE 95 40                 STA SHI,X
+1414   27D0 B5 3F                 LDA SLO,X
+1415   27D2 C5 41                 CMP ELO
+1416   27D4 B5 40                 LDA SHI,X
+1417   27D6 E5 42                 SBC EHI
+1418   27D8 60                    RTS
+1419   27D9             ;
+1420   27D9             ; Interpret input syntax
+1421   27D9             ;
+1422   27D9 A2 1C       INTRP     LDX #$1C
+1423   27DB A9 20                 LDA #' '              ; clear input temporaries
+1424   27DD 95 20       LOOPC     STA LABEL,X
+1425   27DF CA                    DEX
+1426   27E0 10 FB                 BPL LOOPC
+1427   27E2             ;
+1428   27E2 A0 00                 LDY #$00
+1429   27E4 E8                    INX                   ; get label
+1430   27E5 20 AE 27              JSR GET
+1431   27E8             ;
+1432   27E8 A2 06                 LDX #$06
+1433   27EA 20 AE 27              JSR GET               ; get OP/AD
+1434   27ED E0 0A                 CPX #$0A
+1435   27EF D0 02                 BNE NOT8
+1436   27F1 95 20                 STA LABEL,X
+1437   27F3             ;
+1438   27F3 A2 0B       NOT8      LDX #$0B              ; get argument comment pointer
+1439   27F5 20 AE 27              JSR GET
+1440   27F8 84 31                 STY YCOM
+1441   27FA             ;
+1442   27FA A0 00                 LDY #$00
+1443   27FC A2 00                 LDX #$00
+1444   27FE 20 1A 28              JSR PACKYX
+1445   2801 A0 03                 LDY #$03
+1446   2803 A2 02                 LDX #$02
+1447   2805 20 1A 28              JSR PACKYX
+1448   2808 A0 06                 LDY #$06
+1449   280A A2 04                 LDX #$04
+1450   280C 20 1A 28              JSR PACKYX            ; pack op
+1451   280F A0 0B                 LDY #$0B
+1452   2811 A2 06                 LDX #$06
+1453   2813 20 1A 28              JSR PACKYX            ; pack arg
+1454   2816 A0 0E                 LDY #$0E
+1455   2818 A2 08                 LDX #$08
+1456   281A             ;
+1457   281A             ; routine to pack 3 chars in 2 bytes
+1458   281A             ;
+1459   281A B9 20 00    PACKYX    LDA LABEL,Y           ; In(y, Y=1, Y+2)
+1460   281D 95 32                 STA PLAB,X            ; Out (X, X+1)
+1461   281F B9 22 00              LDA LABEL + 2,Y
+1462   2822 29 1F                 AND #$1F
+1463   2824 85 3C                 STA TMP3C
+1464   2826 B9 21 00              LDA LABEL + 1,Y
+1465   2829 0A                    ASL A
+1466   282A 0A                    ASL A                 ; 0AAAAABB
+1467   282B 0A                    ASL A                 ; BBBCCCCC
+1468   282C 0A                    ASL A
+1469   282D 36 32                 ROL PLAB,X
+1470   282F 2A                    ROL A
+1471   2830 36 32                 ROL PLAB,X
+1472   2832 05 3C                 ORA TMP3C
+1473   2834 95 33                 STA PLAB + 1,X
+1474   2836 60                    RTS
+1475   2837             ;
+1476   2837             ; Lookup symbol in table
+1477   2837             ;          
+1478   2837 A9 FA       FNDSBL    LDA #$FA
+1479   2839 85 3F                 STA SLO               ; reset SLO, SHI
+1480   283B AD A6 2E              LDA SYMBOL
+1481   283E 38                    SEC
+1482   283F E9 01                 SBC #$01
+1483   2841 85 40                 STA SHI
+1484   2843             ;
+1485   2843 A0 00       EACH      LDY #$00
+1486   2845 B1 3F       CHECK     LDA (SLO),Y           ; look for match
+1487   2847 D1 43                 CMP (SXL),Y
+1488   2849 D0 06                 BNE NOMTCH
+1489   284B C8                    INY
+1490   284C C0 04                 CPY #$04
+1491   284E D0 F5                 BNE CHECK
+1492   2850 60                    RTS                   ; symbol found
+1493   2851             ;          
+1494   2851 20 C1 27    NOMTCH    JSR DADS
+1495   2854 90 ED                 BCC EACH
+1496   2856 A9 FF                 LDA #$FF
+1497   2858 60                    RTS                   ; symbol not found
+1498   2859             ;
+1499   2859             ; Add symbol to table
+1500   2859             ;          
+1501   2859 A5 20       ADDSYM    LDA LABEL
+1502   285B C9 20                 CMP #' '              ; skip blank
+1503   285D D0 01                 BNE NOTBL
+1504   285F 60                    RTS
+1505   2860             ;          
+1506   2860 A9 32       NOTBL     LDA #$32
+1507   2862 85 43                 STA SXL
+1508   2864 A9 00                 LDA #$00              ; check for duplicate
+1509   2866 85 44                 STA SXH
+1510   2868 20 37 28              JSR FNDSBL
+1511   286B D0 01                 BNE OK
+1512   286D 00                    BRK                   ; ***<6F> Duplicate symbol
+1513   286E             ;
+1514   286E A0 00       OK        LDY #$00
+1515   2870 B1 43       LODA      LDA (SXL),Y           ; add to table
+1516   2872 91 41                 STA (ELO),Y
+1517   2874 C8                    INY
+1518   2875 C0 04                 CPY #$04
+1519   2877 D0 F7                 BNE LODA
+1520   2879             ;
+1521   2879 A6 47                 LDX OP                ; * operation
+1522   287B E0 FA                 CPX #$FA
+1523   287D D0 0E                 BNE ORDAD
+1524   287F 20 8B 29              JSR GETARG
+1525   2882 A5 48                 LDA OP + 1            ; use argument
+1526   2884 A0 04                 LDY #$04
+1527   2886 91 41                 STA (ELO),Y
+1528   2888 A5 49                 LDA OP + 2
+1529   288A C8                    INY
+1530   288B D0 07                 BNE ADTABL
+1531   288D             ;
+1532   288D A5 3D       ORDAD     LDA PCLO
+1533   288F 91 41                 STA (ELO),Y
+1534   2891 C8                    INY
+1535   2892 A5 3E                 LDA PCHI
+1536   2894 91 41       ADTABL    STA (ELO),Y
+1537   2896 A2 02                 LDX #$02              ; adjust ELO, EHI
+1538   2898 20 C3 27              JSR DADX
+1539   289B A5 42                 LDA EHI
+1540   289D CD A7 2E              CMP ENDSYM
+1541   28A0 D0 01                 BNE RETA
+1542   28A2 00                    BRK                   ; ***<A4> Table overflow
+1543   28A3             ;
+1544   28A3 60          RETA      RTS
+1545   28A4             ;
+1546   28A4             ; Error routine
+1547   28A4             ;
+1548   28A4 68          ERRORA    PLA
+1549   28A5 68                    PLA
+1550   28A6 20 0C 24              JSR ERRPRT            ; print ***<#>
+1551   28A9 20 C5 2D              JSR NOUT              ; print line n#
+1552   28AC A9 00                 LDA #$00
+1553   28AE 85 47                 STA OP                ; clear object code
+1554   28B0 85 48                 STA OP + 1
+1555   28B2 85 49                 STA OP + 2
+1556   28B4 A9 02                 LDA #$02
+1557   28B6 85 46                 STA LENGTH
+1558   28B8 A5 4D                 LDA PRFLAG
+1559   28BA 48                    PHA
+1560   28BB A9 00                 LDA #$00              ; print line
+1561   28BD 85 4D                 STA PRFLAG
+1562   28BF A6 4C                 LDX PASS
+1563   28C1 D0 05                 BNE PASONE
+1564   28C3 20 F9 29              JSR PRINT
+1565   28C6 F0 03                 BEQ PASTWO
+1566   28C8 20 83 2A    PASONE    JSR PRBUFA
+1567   28CB 68          PASTWO    PLA
+1568   28CC 85 4D                 STA PRFLAG
+1569   28CE 20 7B 29              JSR PCADJ
+1570   28D1 4C 6C 26              JMP ERRTRY            ; continue assembly
+1571   28D4             ;
+1572   28D4             ; decode op-code/address mode 
+1573   28D4             ;          
+1574   28D4 A2 09       DECODE    LDX #$09
+1575   28D6 A5 29       NEXT      LDA AD
+1576   28D8 DD 9B 2B              CMP TABLL,X
+1577   28DB F0 04                 BEQ LEFT
+1578   28DD CA          NEXTX     DEX
+1579   28DE 10 F6                 BPL NEXT
+1580   28E0 00                    BRK                   ; ***<E2> ADDRES MODE NOT FOUND
+1581   28E1             ;
+1582   28E1 A5 2A       LEFT      LDA AD + 1
+1583   28E3 DD A5 2B              CMP TABLR,X
+1584   28E6 D0 F5                 BNE NEXTX
+1585   28E8 86 45                 STX ADM               ; ADM = index to TABLL,R
+1586   28EA             ; 
+1587   28EA E0 00                 CPX #$00
+1588   28EC D0 04                 BNE NOTIM
+1589   28EE A0 37                 LDY #$37              ; in limit
+1590   28F0 D0 02                 BNE YIN
+1591   28F2             ;
+1592   28F2 A0 3F       NOTIM     LDY #$3F
+1593   28F4 A5 36       YIN       LDA POP               ; get instruction
+1594   28F6 D9 07 2B              CMP MNL,Y
+1595   28F9 D0 07                 BNE NEXTYD            ; get instruction code from MNL, MNR
+1596   28FB A5 37                 LDA POP + 1
+1597   28FD D9 47 2B              CMP MNR,Y
+1598   2900 F0 04                 BEQ HERE
+1599   2902 88          NEXTYD     DEY
+1600   2903 10 EF                 BPL YIN
+1601   2905 00                    BRK                   ; ***<07> unrec instruction        
+1602   2906 98          HERE      TYA
+1603   2907 C9 35                 CMP #$35              ; check for errors
+1604   2909 D0 04                 BNE ORDIN
+1605   290B E0 06                 CPX #$06
+1606   290D F0 13                 BEQ VERIF
+1607   290F             ;
+1608   290F C9 3D       ORDIN     CMP #PCLO
+1609   2911 D0 04                 BNE ORDB
+1610   2913 E0 07                 CPX #$07
+1611   2915 F0 0B                 BEQ VERIF             ; (LDXY)
+1612   2917             ;
+1613   2917 DD AF 2B    ORDB      CMP LOM,X
+1614   291A 90 05                 BCC ERRI
+1615   291C DD B9 2B              CMP HIM,X
+1616   291F 90 01                 BCC VERIF
+1617   2921 00          ERRI      BRK                   ; ***<23> illegal address mode
+1618   2922             ;
+1619   2922 C0 30       VERIF     CPY #$30
+1620   2924 10 05                 BPL TTWO
+1621   2926 BD 87 2B              LDA FMTA,X            ; decode oplength
+1622   2929 D0 03                 BNE XX
+1623   292B BD 91 2B    TTWO      LDA FMTB,X
+1624   292E 85 3C       XX        STA TMP3C
+1625   2930 29 07                 AND #$07
+1626   2932 85 46                 STA LENGTH
+1627   2934             ;
+1628   2934 98                    TYA
+1629   2935 A2 03                 LDX #$03
+1630   2937 26 3C       ROTA      ROL TMP3C
+1631   2939 2A                    ROL A
+1632   293A CA                    DEX                   ; encode opcode
+1633   293B D0 FA                 BNE ROTA
+1634   293D 90 0F                 BCC OUTA
+1635   293F 26 3C                 ROL TMP3C
+1636   2941 2A                    ROL A
+1637   2942 B0 02                 BCS SETB
+1638   2944 10 0B                 BPL OUTB
+1639   2946 26 3C       SETB      ROL TMP3C
+1640   2948 2A                    ROL A
+1641   2949 90 02                 BCC OKC
+1642   294B 29 FD                 AND #$FD
+1643   294D 60          OKC       RTS
+1644   294E 29 F8       OUTA      AND #$F8
+1645   2950 60                    RTS
+1646   2951 29 70       OUTB      AND #$70
+1647   2953 09 8A                 ORA #$8A
+1648   2955 60                    RTS
+1649   2956             ;
+1650   2956             ; routine to fix odd lengths
+1651   2956             ;          
+1652   2956 A6 46       ADJLTH    LDX LENGTH
+1653   2958 E0 03                 CPX #$03              ; (6 is dummy length)
+1654   295A 30 1E                 BMI NOT6
+1655   295C A5 47                 LDA OP
+1656   295E C9 20                 CMP #$20              ; JSR
+1657   2960 F0 14                 BEQ ABS
+1658   2962 29 1F                 AND #$1F
+1659   2964 C9 10                 CMP #$10
+1660   2966 D0 04                 BNE NTREL             ; relative op
+1661   2968 A2 01                 LDX #$01
+1662   296A D0 0C                 BNE STOREA
+1663   296C 29 0F       NTREL     AND #$0F
+1664   296E C9 0B                 CMP #$0B              ; >XB
+1665   2970 10 04                 BPL ABS
+1666   2972 A2 00                 LDX #$00
+1667   2974 F0 02                 BEQ STOREA
+1668   2976 A2 02       ABS       LDX #$02
+1669   2978 86 46       STOREA    STX LENGTH
+1670   297A 60          NOT6      RTS
+1671   297B             ;
+1672   297B             ; Adjust PC 
+1673   297B             ;
+1674   297B A5 46       PCADJ     LDA LENGTH
+1675   297D 30 0B                 BMI RETPCA
+1676   297F 38                    SEC                   ; PC = PC + length + 1
+1677   2980 65 3D                 ADC PCLO
+1678   2982 85 3D                 STA PCLO
+1679   2984 A5 3E                 LDA PCHI
+1680   2986 69 00                 ADC #$00
+1681   2988 85 3E                 STA PCHI
+1682   298A 60          RETPCA    RTS
+1683   298B             ;
+1684   298B             ; get hex value for argument
+1685   298B             ;
+1686   298B A5 2B       GETARG    LDA ARGIN
+1687   298D C9 20                 CMP #' '
+1688   298F F0 F9                 BEQ RETPCA            ; No arg
+1689   2991 C9 24                 CMP #'$'
+1690   2993 F0 4D                 BEQ GHEX              ; hex arg
+1691   2995 C9 27                 CMP #'''
+1692   2997 F0 43                 BEQ ASCI              ; ascii arg
+1693   2999 A9 38                 LDA #$38
+1694   299B 85 43                 STA  SXL              ; symbolic arg
+1695   299D A9 00                 LDA #$00
+1696   299F 85 44                 STA $44
+1697   29A1 20 37 28              JSR FNDSBL            ; look it up
+1698   29A4 F0 01                 BEQ OKSA
+1699   29A6 00                    BRK                   ; ***<A8> undefined symbol 
+1700   29A7             ;
+1701   29A7 B1 3F       OKSA      LDA (SLO),Y
+1702   29A9 85 48                 STA OP + 1
+1703   29AB C8                    INY
+1704   29AC B1 3F                 LDA (SLO),Y           ; symbol value
+1705   29AE 85 49                 STA OP + 2
+1706   29B0             ;
+1707   29B0 A4 31                 LDY YCOM
+1708   29B2 B9 00 01              LDA BUFFER,Y
+1709   29B5 C9 2F                 CMP #'/'
+1710   29B7 F0 3B                 BEQ ONE
+1711   29B9 C9 2B                 CMP #'+'
+1712   29BB F0 06                 BEQ POFF
+1713   29BD C9 2D                 CMP #'-'
+1714   29BF D0 C9                 BNE RETPCA
+1715   29C1 C6 49                 DEC OP + 2
+1716   29C3 29 02       POFF      AND #$02
+1717   29C5 48                    PHA
+1718   29C6 C8                    INY
+1719   29C7 B9 00 01              LDA BUFFER,Y          ; get offset
+1720   29CA C8                    INY
+1721   29CB BE 00 01              LDX BUFFER,Y
+1722   29CE 20 FD 2A              JSR PACKX
+1723   29D1 28                    PLP
+1724   29D2 F0 03                 BEQ PLUSO
+1725   29D4 49 FF                 EOR #$FF
+1726   29D6 38                    SEC
+1727   29D7 A2 09       PLUSO     LDX #$09
+1728   29D9 4C C6 27              JMP DADA + 1
+1729   29DC A5 2C       ASCI      LDA ARGIN + 1         ; 16 bit calculation
+1730   29DE 85 49                 STA OP + 2            ; ASCII data
+1731   29E0 D0 12                 BNE ONE
+1732   29E2             ;
+1733   29E2 A5 2C       GHEX      LDA ARGIN + 1         ; hex data
+1734   29E4 A6 2D                 LDX ARGIN + 2
+1735   29E6 20 FD 2A              JSR PACKX
+1736   29E9 85 49                 STA OP + 2
+1737   29EB A5 2E                 LDA ARGIN + 3
+1738   29ED A6 2F                 LDX ARGIN + 4
+1739   29EF 20 FD 2A              JSR PACKX
+1740   29F2 F0 02                 BEQ TWOA
+1741   29F4 A5 49       ONE       LDA OP + 2
+1742   29F6 85 48       TWOA      STA OP + 1
+1743   29F8 60                    RTS
+1744   29F9             ;
+1745   29F9             ; routine to print listing
+1746   29F9             ;
+1747   29F9 E6 56       PRINT     INC PGN
+1748   29FB 30 3C                 BMI OKPAG
+1749   29FD A9 0C                 LDA #$0C              ; new page
+1750   29FF 20 8D 27              JSR OUTCHA
+1751   2A02 20 87 27              JSR CRLFA
+1752   2A05             ;
+1753   2A05 A0 00                 LDY #$00
+1754   2A07 B9 57 00    TIT       LDA TITLE,Y           ; title
+1755   2A0A 20 8D 27              JSR OUTCHA
+1756   2A0D C8                    INY
+1757   2A0E C0 06                 CPY #$06
+1758   2A10 D0 F5                 BNE TIT
+1759   2A12             ;
+1760   2A12 A0 23                 LDY #$23
+1761   2A14 B9 0A 2C    MESSPR    LDA MESSG,Y           ; header
+1762   2A17 C9 40                 CMP #$40
+1763   2A19 F0 06                 BEQ DUMMES
+1764   2A1B 20 8D 27              JSR OUTCHA
+1765   2A1E C8                    INY
+1766   2A1F D0 F3                 BNE MESSPR
+1767   2A21             ;
+1768   2A21 A5 55       DUMMES    LDA PAGE              ; page number
+1769   2A23 F8                    SED
+1770   2A24 18                    CLC
+1771   2A25 69 01                 ADC #$01
+1772   2A27 85 55                 STA PAGE
+1773   2A29 D8                    CLD
+1774   2A2A 20 80 27              JSR HEXR
+1775   2A2D A0 03                 LDY #$03              ; skip 4 lines
+1776   2A2F 20 87 27    CRA       JSR CRLFA
+1777   2A32 88                    DEY
+1778   2A33 D0 FA                 BNE CRA
+1779   2A35 A9 C8                 LDA #$C8
+1780   2A37 85 56                 STA PGN
+1781   2A39             ;
+1782   2A39 20 87 27    OKPAG     JSR CRLFA
+1783   2A3C A5 16                 LDA NHI
+1784   2A3E 20 80 27              JSR HEXR              ; print line number
+1785   2A41 A5 15                 LDA NLO
+1786   2A43 20 80 27              JSR HEXR
+1787   2A46 A9 3A                 LDA #$3A
+1788   2A48 20 8D 27              JSR OUTCHA
+1789   2A4B 20 8B 27              JSR OUTSPA
+1790   2A4E             ;
+1791   2A4E A5 26                 LDA OPIN
+1792   2A50 C9 20                 CMP #' '
+1793   2A52 D0 0A                 BNE NOCOMN
+1794   2A54             ;
+1795   2A54 A0 0E                 LDY #$0E
+1796   2A56 20 8B 27    OUTS      JSR OUTSPA            ; comment line
+1797   2A59 88                    DEY
+1798   2A5A 10 FA                 BPL OUTS
+1799   2A5C 30 43                 BMI COMNT
+1800   2A5E             ;
+1801   2A5E A5 3E       NOCOMN    LDA PCHI
+1802   2A60 20 80 27              JSR HEXR              ; PC
+1803   2A63 A5 3D                 LDA PCLO
+1804   2A65 20 80 27              JSR HEXR
+1805   2A68 20 8B 27              JSR OUTSPA
+1806   2A6B             ;
+1807   2A6B A5 47                 LDA OP
+1808   2A6D A6 46                 LDX LENGTH            ; object
+1809   2A6F 20 B1 2A              JSR OUTSTR
+1810   2A72 A5 48                 LDA OP + 1
+1811   2A74 A6 46                 LDX LENGTH
+1812   2A76 CA                    DEX
+1813   2A77 20 B1 2A              JSR OUTSTR
+1814   2A7A A5 49                 LDA OP + 2
+1815   2A7C A6 46                 LDX LENGTH
+1816   2A7E CA                    DEX
+1817   2A7F CA                    DEX
+1818   2A80 20 B1 2A              JSR OUTSTR
+1819   2A83             ;
+1820   2A83 20 8B 27    PRBUFA    JSR OUTSPA
+1821   2A86 A0 00                 LDY #$00
+1822   2A88 C0 06       OUTP      CPY #$06
+1823   2A8A F0 04                 BEQ SPCE
+1824   2A8C C0 0B                 CPY #$0B
+1825   2A8E D0 03                 BNE NOSPA
+1826   2A90 20 8B 27    SPCE      JSR OUTSPA            ; format label, op & arg
+1827   2A93 B9 20 00    NOSPA     LDA LABEL,Y
+1828   2A96 20 8D 27              JSR OUTCHA
+1829   2A99 C8                    INY
+1830   2A9A C0 11                 CPY #$11
+1831   2A9C D0 EA                 BNE OUTP
+1832   2A9E 20 8B 27              JSR OUTSPA
+1833   2AA1 A4 31       COMNT     LDY YCOM              ; comment
+1834   2AA3             ; 
+1835   2AA3 B9 00 01    LDY       LDA BUFFER,Y
+1836   2AA6 C9 0D                 CMP #CR
+1837   2AA8 F0 06                 BEQ RETX
+1838   2AAA 20 8D 27              JSR OUTCHA
+1839   2AAD C8                    INY
+1840   2AAE D0 F3                 BNE LDY
+1841   2AB0 60          RETX      RTS
+1842   2AB1             ;
+1843   2AB1             ; routine to print objectcode or space
+1844   2AB1             ;
+1845   2AB1 30 10       OUTSTR    BMI DONE
+1846   2AB3 A0 00                 LDY #$00
+1847   2AB5 E6 4A                 INC PCALO
+1848   2AB7 D0 02                 BNE XOT
+1849   2AB9 E6 4B                 INC PCAHI
+1850   2ABB 91 4A       XOT       STA (PCALO),Y
+1851   2ABD 20 80 27              JSR HEXR
+1852   2AC0 4C 8B 27              JMP OUTSPA
+1853   2AC3 20 8B 27    DONE      JSR OUTSPA
+1854   2AC6 20 8B 27              JSR OUTSPA
+1855   2AC9 4C 8B 27              JMP OUTSPA
+1856   2ACC             ;
+1857   2ACC             ; relative branch calculation
+1858   2ACC             ;
+1859   2ACC A5 47       RELAD     LDA OP
+1860   2ACE C9 DA                 CMP #$DA
+1861   2AD0 F0 26                 BEQ EQU               ; = pseudo op
+1862   2AD2 29 1F                 AND #$1F
+1863   2AD4 C9 10                 CMP #$10              ; rel op
+1864   2AD6 D0 1F                 BNE RETREL
+1865   2AD8             ;
+1866   2AD8 A5 48                 LDA OP + 1
+1867   2ADA 38                    SEC
+1868   2ADB E9 02                 SBC #$02              ; calculate offset
+1869   2ADD 48                    PHA
+1870   2ADE A5 49                 LDA OP + 2
+1871   2AE0 E9 00                 SBC #$00
+1872   2AE2 85 49                 STA OP + 2
+1873   2AE4 68                    PLA
+1874   2AE5 38                    SEC
+1875   2AE6 E5 3D                 SBC PCLO
+1876   2AE8 85 48                 STA OP + 1
+1877   2AEA A5 49                 LDA OP + 2
+1878   2AEC E5 3E                 SBC PCHI
+1879   2AEE A5 48                 LDA OP + 1
+1880   2AF0 B0 03                 BCS PLUS
+1881   2AF2 30 03                 BMI RETREL
+1882   2AF4             ;          
+1883   2AF4 00          EREL      BRK                   ; ***<F6> range error
+1884   2AF5             ;
+1885   2AF5 30 FD       PLUS      BMI EREL
+1886   2AF7 60          RETREL    RTS
+1887   2AF8 A5 49       EQU       LDA OP + 2            ; = pseaudo op
+1888   2AFA 85 47                 STA OP
+1889   2AFC 60                    RTS
+1890   2AFD             ;
+1891   2AFD             ; Pasck ascii to hex
+1892   2AFD             ;
+1893   2AFD 20 94 2E    PACKX     JSR PACKT             ; input in A & X
+1894   2B00 D0 04                 BNE ERP
+1895   2B02 8A                    TXA
+1896   2B03 20 94 2E              JSR PACKT
+1897   2B06 60          ERP       RTS
+1898   2B07             ;
+1899   2B07             ; Table for assembler
+1900   2B07             ;
+1901   2B07             ; Left hand mnemonic
+1902   2B07             ;
+1903   2B07             MNL 
+1904   2B07 0A                    .byte $0A     ; BRK
+1905   2B08 41                    .byte $41     ; PHP
+1906   2B09 0A                    .byte $0A     ; BPL
+1907   2B0A 0D                    .byte $0D     ; CLC
+1908   2B0B 2A                    .byte $2A     ; JSR      
+1909   2B0C 41                    .byte $41     ; PLP
+1910   2B0D 09                    .byte $09     ; BMI
+1911   2B0E 4C                    .byte $4C     ; SEC
+1912   2B0F 4A                    .byte $4A     ; RTI
+1913   2B10 41                    .byte $41     ; PHA
+1914   2B11 0A                    .byte $0A     ; BVC
+1915   2B12 0D                    .byte $0D     ; CLI
+1916   2B13 4A                    .byte $4A     ; RTS
+1917   2B14 41                    .byte $41     ; PLA
+1918   2B15 0A                    .byte $0A     ; BVS
+1919   2B16 4C                    .byte $4C     ; SEI
+1920   2B17 80                    .byte $80
+1921   2B18 10                    .byte $10     ; DEY
+1922   2B19 08                    .byte $08     ; BCC
+1923   2B1A 53                    .byte $53     ; TYA
+1924   2B1B 30                    .byte $30     ; LDY
+1925   2B1C 50                    .byte $50     ; TAY
+1926   2B1D 08                    .byte $08     ; BCC
+1927   2B1E 0D                    .byte $0D     ; CLV
+1928   2B1F 0E                    .byte $0E     ; CPY
+1929   2B20 25                    .byte $25     ; INY
+1930   2B21 09                    .byte $09     ; BNE
+1931   2B22 0D                    .byte $0D     ; CLD
+1932   2B23 0E                    .byte $0E     ; CPX
+1933   2B24 25                    .byte $25     ; INY
+1934   2B25 08                    .byte $08     ; BEQ
+1935   2B26 4C                    .byte $4C     ; SED
+1936   2B27 53                    .byte $53     ; TXA
+1937   2B28 53                    .byte $53     ; TXS
+1938   2B29 50                    .byte $50     ; TAX
+1939   2B2A 52                    .byte $52     ; TSX
+1940   2B2B 10                    .byte $10     ; DEX
+1941   2B2C F4                    .byte $F4     ; *
+1942   2B2D 39                    .byte $39     ; NOP
+1943   2B2E A8                    .byte $A8     ; =
+1944   2B2F 3E                    .byte $3E     ; ORA
+1945   2B30 05                    .byte $05     ; AND
+1946   2B31 15                    .byte $15     ; EOR
+1947   2B32 04                    .byte $04     ; ADC
+1948   2B33 4E                    .byte $4E     ; STA
+1949   2B34 30                    .byte $30     ; LDA
+1950   2B35 0D                    .byte $0D     ; CMP
+1951   2B36 4C                    .byte $4C     ; SBC
+1952   2B37 06                    .byte $06     ; ASL
+1953   2B38 49                    .byte $49     ; ROL
+1954   2B39 32                    .byte $32     ; LSR
+1955   2B3A 49                    .byte $49     ; ROR
+1956   2B3B 4E                    .byte $4E     ; STX
+1957   2B3C 30                    .byte $30     ; LDX
+1958   2B3D 10                    .byte $10     ; DEC
+1959   2B3E 25                    .byte $25     ; INC
+1960   2B3F 3E                    .byte $3E     ; ORG
+1961   2B40 09                    .byte $09     ; BIT
+1962   2B41 29                    .byte $29     ; JMP
+1963   2B42 29                    .byte $29     ; JMI
+1964   2B43 4E                    .byte $4E     ; STY
+1965   2B44 30                    .byte $30     ; LDY
+1966   2B45 0E                    .byte $0E     ; CPY
+1967   2B46 0E                    .byte $0E     ; CPX
+1968   2B47             ;
+1969   2B47             ; Right half mnemonic
+1970   2B47             ;  
+1971   2B47             MNR 
+1972   2B47 4B                    .byte $4B     ; BRK
+1973   2B48 10                    .byte $10     ; PHP
+1974   2B49 0C                    .byte $0C     ; BPL
+1975   2B4A 83                    .byte $83     ; CLC
+1976   2B4B 72                    .byte $72     ; JSR
+1977   2B4C 90                    .byte $90     ; PLP
+1978   2B4D A9                    .byte $A9     ; BMI
+1979   2B4E A3                    .byte $A3     ; SEC
+1980   2B4F 89                    .byte $89     ; RTI
+1981   2B50 01                    .byte $01     ; PHA
+1982   2B51 C3                    .byte $C3     ; BVC
+1983   2B52 89                    .byte $89     ; CLI
+1984   2B53 93                    .byte $93     ; RTS
+1985   2B54 81                    .byte $81     ; PLA
+1986   2B55 D3                    .byte $D3     ; BVS
+1987   2B56 A9                    .byte $A9     ; SEI
+1988   2B57 00                    .byte $00          
+1989   2B58 B9                    .byte $B9     ; DEY
+1990   2B59 63                    .byte $63     ; BCC
+1991   2B5A 21                    .byte $21     ; TYA
+1992   2B5B 99                    .byte $99     ; LDY
+1993   2B5C 39                    .byte $39     ; TAY
+1994   2B5D 73                    .byte $73     ; BCC
+1995   2B5E 96                    .byte $96     ; CLV
+1996   2B5F 19                    .byte $19     ; CPY
+1997   2B60 D9                    .byte $D9     ; INY
+1998   2B61 C5                    .byte $C5     ; BNE
+1999   2B62 84                    .byte $84     ; CLD
+2000   2B63 18                    .byte $18     ; CPX
+2001   2B64 D8                    .byte $D8     ; INY
+2002   2B65 B1                    .byte $B1     ; BEQ
+2003   2B66 A4                    .byte $A4     ; SED
+2004   2B67 01                    .byte $01     ; TXA
+2005   2B68 13                    .byte $13     ; TXS
+2006   2B69 38                    .byte $38     ; TAX
+2007   2B6A 78                    .byte $78     ; TSX
+2008   2B6B B8                    .byte $B8     ; DEX
+2009   2B6C 00                    .byte $00     ; *  
+2010   2B6D F0                    .byte $F0     ; NOP
+2011   2B6E 00                    .byte $00     ; =  
+2012   2B6F 41                    .byte $41     ; ORA
+2013   2B70 C4                    .byte $C4     ; AND
+2014   2B71 F2                    .byte $F2     ; EOR
+2015   2B72 83                    .byte $83     ; ADC
+2016   2B73 81                    .byte $81     ; STA
+2017   2B74 81                    .byte $81     ; LDA
+2018   2B75 B0                    .byte $B0     ; CMP
+2019   2B76 43                    .byte $43     ; SBC
+2020   2B77 6C                    .byte $6C     ; ASL
+2021   2B78 EC                    .byte $EC     ; ROL
+2022   2B79 72                    .byte $72     ; LSR
+2023   2B7A F2                    .byte $F2     ; ROR
+2024   2B7B 98                    .byte $98     ; STX
+2025   2B7C 98                    .byte $98     ; LDX
+2026   2B7D A3                    .byte $A3     ; DEC
+2027   2B7E C3                    .byte $C3     ; INC
+2028   2B7F 47                    .byte $47     ; ORG
+2029   2B80 34                    .byte $34     ; BIT
+2030   2B81 B0                    .byte $B0     ; JMP
+2031   2B82 A9                    .byte $A9     ; JMI
+2032   2B83 99                    .byte $99     ; STY
+2033   2B84 99                    .byte $99     ; LDY
+2034   2B85 19                    .byte $19     ; CPY
+2035   2B86 18                    .byte $18     ; CPX  
+2036   2B87             ;
+2037   2B87             ; Mode formats
+2038   2B87             ;
+2039   2B87             FMTA
+2040   2B87 49                    .byte $49
+2041   2B88 29                    .byte $29
+2042   2B89 48                    .byte $48
+2043   2B8A 6E                    .byte $6E
+2044   2B8B 89                    .byte $89
+2045   2B8C A9                    .byte $A9
+2046   2B8D CA                    .byte $CA
+2047   2B8E EA                    .byte $EA
+2048   2B8F A9                    .byte $A9
+2049   2B90 09                    .byte $09
+2050   2B91             ;
+2051   2B91             ; FORMAT B
+2052   2B91             ;
+2053   2B91             FMTB
+2054   2B91 11                    .byte $11
+2055   2B92 31                    .byte $31
+2056   2B93 50                    .byte $50
+2057   2B94 76                    .byte $76
+2058   2B95 91                    .byte $91
+2059   2B96 B1                    .byte $B1
+2060   2B97 F2                    .byte $F2
+2061   2B98 F2                    .byte $F2
+2062   2B99 B1                    .byte $B1
+2063   2B9A 11                    .byte $11
+2064   2B9B             ;
+2065   2B9B             ; Left Address mode
+2066   2B9B             ;
+2067   2B9B             TABLL
+2068   2B9B 49                    .byte $49     ; IM
+2069   2B9C 5A                    .byte $5A     ; Z
+2070   2B9D 41                    .byte $41     ; A
+2071   2B9E 20                    .byte $20
+2072   2B9F 49                    .byte $49     ; IY
+2073   2BA0 5A                    .byte $5A     ; ZX
+2074   2BA1 41                    .byte $41     ; AY
+2075   2BA2 41                    .byte $41     ; AX
+2076   2BA3 5A                    .byte $5A     ; ZY
+2077   2BA4 49                    .byte $49     ; IX
+2078   2BA5             ;
+2079   2BA5             ; Right addresss mode
+2080   2BA5             ;
+2081   2BA5             TABLR
+2082   2BA5 4D                    .byte $4D
+2083   2BA6 20                    .byte $20
+2084   2BA7 20                    .byte $20
+2085   2BA8 20                    .byte $20
+2086   2BA9 59                    .byte $59
+2087   2BAA 58                    .byte $58
+2088   2BAB 59                    .byte $59
+2089   2BAC 58                    .byte $58
+2090   2BAD 59                    .byte $59
+2091   2BAE 58                    .byte $58
+2092   2BAF             ;
+2093   2BAF             ; Low range
+2094   2BAF             ;
+2095   2BAF             LOM
+2096   2BAF 14                    .byte $14
+2097   2BB0 28                    .byte $28
+2098   2BB1 30                    .byte $30
+2099   2BB2 00                    .byte $00
+2100   2BB3 28                    .byte $28
+2101   2BB4 28                    .byte $28
+2102   2BB5 28                    .byte $28
+2103   2BB6 28                    .byte $28
+2104   2BB7 34                    .byte $34
+2105   2BB8 28                    .byte $28
+2106   2BB9             ; Hi range
+2107   2BB9             HIM
+2108   2BB9 36                    .byte $36
+2109   2BBA 40                    .byte $40
+2110   2BBB 34                    .byte $34
+2111   2BBC 40                    .byte $40
+2112   2BBD 30                    .byte $30
+2113   2BBE 3E                    .byte $3E
+2114   2BBF 30                    .byte $30
+2115   2BC0 39                    .byte $39
+2116   2BC1 36                    .byte $36
+2117   2BC2 30                    .byte $30
+2118   2BC3             ;
+2119   2BC3             ; Disassembler special table
+2120   2BC3             ;
+2121   2BC3             TABL
+2122   2BC3 38                    .byte $38
+2123   2BC4 30                    .byte $30
+2124   2BC5 28                    .byte $28
+2125   2BC6             ;
+2126   2BC6             ; DSMBL Mode table
+2127   2BC6             ;
+2128   2BC6             MODE
+2129   2BC6 40                    .byte $40
+2130   2BC7 02                    .byte $02
+2131   2BC8 43                    .byte $43
+2132   2BC9 04                    .byte $04
+2133   2BCA 40                    .byte $40
+2134   2BCB 06                    .byte $06
+2135   2BCC 40                    .byte $40
+2136   2BCD 08                    .byte $08
+2137   2BCE 40                    .byte $40
+2138   2BCF 22                    .byte $22
+2139   2BD0 43                    .byte $43
+2140   2BD1 44                    .byte $44
+2141   2BD2 40                    .byte $40
+2142   2BD3 06                    .byte $06
+2143   2BD4 40                    .byte $40
+2144   2BD5 08                    .byte $08
+2145   2BD6 40                    .byte $40
+2146   2BD7 02                    .byte $02
+2147   2BD8 43                    .byte $43
+2148   2BD9 44                    .byte $44
+2149   2BDA 40                    .byte $40
+2150   2BDB 06                    .byte $06
+2151   2BDC 40                    .byte $40
+2152   2BDD 08                    .byte $08
+2153   2BDE 40                    .byte $40
+2154   2BDF 02                    .byte $02
+2155   2BE0 43                    .byte $43
+2156   2BE1 44                    .byte $44
+2157   2BE2 40                    .byte $40
+2158   2BE3 06                    .byte $06
+2159   2BE4 40                    .byte $40
+2160   2BE5 08                    .byte $08
+2161   2BE6 00                    .byte $00
+2162   2BE7 22                    .byte $22
+2163   2BE8 44                    .byte $44
+2164   2BE9 44                    .byte $44
+2165   2BEA 40                    .byte $40
+2166   2BEB 69                    .byte $69
+2167   2BEC 44                    .byte $44
+2168   2BED 00                    .byte $00
+2169   2BEE 11                    .byte $11
+2170   2BEF 22                    .byte $22
+2171   2BF0 44                    .byte $44
+2172   2BF1 44                    .byte $44
+2173   2BF2 40                    .byte $40
+2174   2BF3 69                    .byte $69
+2175   2BF4 44                    .byte $44
+2176   2BF5 87                    .byte $87
+2177   2BF6 10                    .byte $10
+2178   2BF7 22                    .byte $22
+2179   2BF8 44                    .byte $44
+2180   2BF9 44                    .byte $44
+2181   2BFA 40                    .byte $40
+2182   2BFB 06                    .byte $06
+2183   2BFC 40                    .byte $40
+2184   2BFD 08                    .byte $08
+2185   2BFE 10                    .byte $10
+2186   2BFF 22                    .byte $22
+2187   2C00 44                    .byte $44
+2188   2C01 44                    .byte $44
+2189   2C02 40                    .byte $40
+2190   2C03 06                    .byte $06
+2191   2C04 40                    .byte $40
+2192   2C05 08                    .byte $08
+2193   2C06 A2                    .byte $A2
+2194   2C07 14                    .byte $14
+2195   2C08 56                    .byte $56
+2196   2C09 78                    .byte $78
+2197   2C0A             ;
+2198   2C0A             ; Message
+2199   2C0A             ;
+2200   2C0A             MESSG
+2201   2C0A 0D                  .byte CR
+2202   2C0B 50 41 53 53         .text "PASS 1"
+2202   2C0F 20 31
+2203   2C11 40                  .BYTE $40
+2204   2C12 0D                  .byte CR
+2205   2C13 50 41 53 53         .text "PASS 2"
+2205   2C17 20 32
+2206   2C19 0D                  .byte CR
+2207   2C1A 50 52 49 4E         .text "PRINT? "
+2207   2C1E 54 3F 20
+2208   2C21 40                  .BYTE $40
+2209   2C22 0D                  .byte CR
+2210   2C23 53 41 56 45         .text "SAVE ID= "
+2210   2C27 20 49 44 3D
+2210   2C2B 20
+2211   2C2C 40                  .BYTE $40
+2212   2C2D 20 20 20 20         .text "    MICRO-WARE ASSEMBLER 65XX-1.0 PAGE "
+2212   2C31 4D 49 43 52
+2212   2C35 4F 2D 57 41
+2212   2C39 52 45 20 41
+2212   2C3D 53 53 45 4D
+2212   2C41 42 4C 45 52
+2212   2C45 20 36 35 58
+2212   2C49 58 2D 31 2E
+2212   2C4D 30 20 50 41
+2212   2C51 47 45 20
+2213   2C54 40                  .BYTE $40
+2214   2C55 0D                  .byte CR
+2215   2C56 20 20 20 20         .text "    SYMBOL TABLE "
+2215   2C5A 53 59 4D 42
+2215   2C5E 4F 4C 20 54
+2215   2C62 41 42 4C 45
+2215   2C66 20
+2216   2C67 40                  .BYTE $40
+2217   2C68 0D                  .byte CR
+2218   2C69 49 44 3D            .text "ID="
+2219   2C6C 40                  .BYTE $40
+2220   2C6D 0D                  .byte CR
+2221   2C6E 4E 45 57 3F         .text "NEW?"
+2222   2C72 40                  .BYTE $40
+2223   2C73 0D                  .byte CR
+2224   2C74 43 4C 45 41         .text "CLEAR"
+2224   2C78 52
+2225   2C79 40                  .BYTE $40
+2226   2C7A             ;
+2227   2C7A             ;        .byte CR
+2228   2C7A             ;        .text "PASS 1"
+2229   2C7A             ;        .text @
+2230   2C7A             ;        .byte CR
+2231   2C7A             ;        .text "PASS 2"
+2232   2C7A             ;        .byte CR
+2233   2C7A             ;        .text "PRINT? "
+2234   2C7A             ;        .text @
+2235   2C7A             ;        .byte CR
+2236   2C7A             ;        .text "SAVE ID= "
+2237   2C7A             ;        .text @
+2238   2C7A             ;        .text "    MICRO-WARE ASSEMBLER 65XX-1.0 PAGE "
+2239   2C7A             ;        .text @
+2240   2C7A             ;        .byte CR
+2241   2C7A             ;        .text "    SYMBOL TABLE "
+2242   2C7A             ;        .text @
+2243   2C7A             ;        .byte CR
+2244   2C7A             ;        .text "ID="
+2245   2C7A             ;        .text @
+2246   2C7A             ;        .byte CR
+2247   2C7A             ;        .text "NEW?"
+2248   2C7A             ;        .text @
+2249   2C7A             ;        .byte CR
+2250   2C7A             ;        .text "CLEAR"
+2251   2C7A             ;        .text @
+2252   2C7A             ;
+2253   2C7A             ; ****************************
+2254   2C7A             ; * MICRO-ADE Disassembler*(C)*  
+2255   2C7A             ; ****************************
+2256   2C7A             ;           
+2257   2C7A 20 E7 2D    DSMBLR    JSR CRLF              ; CRLF
+2258   2C7D A5 3E                 LDA PCHI
+2259   2C7F A6 3D                 LDX PCLO
+2260   2C81 20 C9 2D              JSR HEXAX             ; print PC
+2261   2C84             ;
+2262   2C84 A2 00                 LDX #$00
+2263   2C86 A1 3D                 LDA (PCLO,X)          ; get OP
+2264   2C88 A8                    TAY
+2265   2C89 4A                    LSR A
+2266   2C8A 90 0B                 BCC EVEN
+2267   2C8C 4A                    LSR A
+2268   2C8D B0 17                 BCS ERRZ
+2269   2C8F C9 22                 CMP #$22              ; hash mode
+2270   2C91 F0 13                 BEQ ERRZ
+2271   2C93 29 07                 AND #$07              ; table index
+2272   2C95 09 80                 ORA #$80
+2273   2C97 4A          EVEN      LSR A
+2274   2C98 AA                    TAX
+2275   2C99 BD C6 2B              LDA MODE,X
+2276   2C9C             ;
+2277   2C9C B0 04                 BCS RIGHT
+2278   2C9E 4A                    LSR A
+2279   2C9F 4A                    LSR A
+2280   2CA0 4A                    LSR A
+2281   2CA1 4A                    LSR A                 ; decode addres mode index
+2282   2CA2 29 0F       RIGHT     AND #$0F
+2283   2CA4 D0 04                 BNE GETFMT
+2284   2CA6 A9 04       ERRZ      LDA #$04
+2285   2CA8 A0 80                 LDY #$80              ; (error)
+2286   2CAA AA          GETFMT    TAX
+2287   2CAB 85 27                 STA INDX
+2288   2CAD             ;
+2289   2CAD 84 47                 STY OP
+2290   2CAF CA                    DEX
+2291   2CB0 20 2B 29              JSR TTWO
+2292   2CB3 20 56 29              JSR ADJLTH            ; obtain length
+2293   2CB6             ;
+2294   2CB6 98                    TYA
+2295   2CB7 29 8F                 AND #$8F
+2296   2CB9 AA                    TAX
+2297   2CBA 98                    TYA
+2298   2CBB A0 00                 LDY #$00              ; format mnemonic table index
+2299   2CBD 84 2B                 STY AX
+2300   2CBF 4A                    LSR A
+2301   2CC0 26 2B                 ROL AX
+2302   2CC2 4A                    LSR A
+2303   2CC3 26 2B                 ROL AX
+2304   2CC5 4A                    LSR A
+2305   2CC6 26 2B                 ROL AX
+2306   2CC8 F0 11                 BEQ ZUT
+2307   2CCA 4A                    LSR A
+2308   2CCB A0 20                 LDY #$20
+2309   2CCD E0 8A                 CPX #$8A
+2310   2CCF F0 08                 BEQ Y
+2311   2CD1 4A                    LSR A
+2312   2CD2 46 2B                 LSR ARGIN
+2313   2CD4 A6 2B                 LDX ARGIN
+2314   2CD6 BC C3 2B              LDY TABL,X
+2315   2CD9 29 07       Y         AND #$07
+2316   2CDB             
+2317   2CDB 84 2B       ZUT       STY AX
+2318   2CDD 05 2B                 ORA AX
+2319   2CDF 85 2B                 STA AX
+2320   2CE1 A0 00                 LDY #$00
+2321   2CE3 20 EE 2D              JSR OUTSP
+2322   2CE6                       
+2323   2CE6 B1 3D       LOOPD     LDA (PCLO),Y
+2324   2CE8 20 CD 2D              JSR HEXOUT            ; print opcode
+2325   2CEB A2 01                 LDX #$01
+2326   2CED 20 7A 2D    LPX       JSR OUTSPX
+2327   2CF0 C4 46                 CPY LENGTH
+2328   2CF2 C8                    INY
+2329   2CF3 90 F1                 BCC LOOPD
+2330   2CF5             ;          
+2331   2CF5 A2 03                 LDX #03 
+2332   2CF7 C0 04                 CPY #04      
+2333   2CF9 90 F2                 BCC LPX
+2334   2CFB A6 3D                 LDX PCLO              ; print label
+2335   2CFD A4 3E                 LDY PCHI
+2336   2CFF A9 06                 LDA #$06
+2337   2D01 85 28                 STA SPCNT
+2338   2D03 20 88 2D              JSR PSYMXY
+2339   2D06             ;
+2340   2D06 A4 2B                 LDY AX
+2341   2D08 B9 07 2B              LDA MNL,Y
+2342   2D0B 85 2B                 STA AX
+2343   2D0D 4A                    LSR A                 ; print mnemonic
+2344   2D0E 4A                    LSR A
+2345   2D0F 20 81 2D              JSR ZUTP
+2346   2D12 B9 47 2B              LDA MNR,Y
+2347   2D15 2A                    ROL A
+2348   2D16 26 2B                 ROL AX
+2349   2D18 2A                    ROL A
+2350   2D19 26 2B                 ROL AX
+2351   2D1B 2A                    ROL A
+2352   2D1C 26 2B                 ROL AX
+2353   2D1E A5 2B                 LDA AX
+2354   2D20 20 81 2D              JSR ZUTP
+2355   2D23 B9 47 2B              LDA MNR,Y
+2356   2D26 20 81 2D              JSR ZUTP
+2357   2D29             ;
+2358   2D29 A6 27                 LDX INDX              ; print address mode
+2359   2D2B BD 9A 2B              LDA TABLL - 1,X
+2360   2D2E 20 F0 2D              JSR OUTCH
+2361   2D31 BD A4 2B              LDA TABLR - 1,X
+2362   2D34 20 F0 2D              JSR OUTCH
+2363   2D37 20 EE 2D              JSR OUTSP
+2364   2D3A A6 46                 LDX LENGTH
+2365   2D3C CA                    DEX
+2366   2D3D 30 37                 BMI NONE
+2367   2D3F D0 25                 BNE TWZ
+2368   2D41             ;
+2369   2D41 A0 01                 LDY #$01
+2370   2D43 A5 47                 LDA OP
+2371   2D45 29 1F                 AND #$1F
+2372   2D47 C9 10                 CMP #$10
+2373   2D49 D0 15                 BNE ZTREL
+2374   2D4B             ;
+2375   2D4B B1 3D                 LDA (PCLO),Y
+2376   2D4D 48                    PHA
+2377   2D4E 38                    SEC
+2378   2D4F 69 01                 ADC #$01
+2379   2D51 65 3D                 ADC PCLO
+2380   2D53 AA                    TAX
+2381   2D54 A5 3E                 LDA PCHI
+2382   2D56 69 00                 ADC #$00
+2383   2D58 A8                    TAY
+2384   2D59 68                    PLA
+2385   2D5A 10 13                 BPL ZNE
+2386   2D5C 88                    DEY
+2387   2D5D 4C 6F 2D              JMP ZNE
+2388   2D60             ;
+2389   2D60 B1 3D       ZTREL     LDA (PCLO),Y
+2390   2D62 AA                    TAX
+2391   2D63 88                    DEY
+2392   2D64 F0 09                 BEQ ZNE
+2393   2D66             ;
+2394   2D66 A0 01       TWZ       LDY #$01
+2395   2D68 B1 3D                 LDA (PCLO),Y
+2396   2D6A AA                    TAX
+2397   2D6B C8                    INY
+2398   2D6C B1 3D                 LDA (PCLO),Y
+2399   2D6E A8                    TAY
+2400   2D6F             ;
+2401   2D6F A9 00       ZNE       LDA #$00
+2402   2D71 85 28                 STA SPCNT             ; print argument
+2403   2D73 20 88 2D              JSR PSYMXY
+2404   2D76 20 7B 29    NONE      JSR PCADJ
+2405   2D79 60                    RTS
+2406   2D7A             ;
+2407   2D7A             ; routine to print X spaces
+2408   2D7A             ;
+2409   2D7A 20 EE 2D    OUTSPX    JSR OUTSP
+2410   2D7D CA                    DEX
+2411   2D7E D0 FA                 BNE OUTSPX
+2412   2D80 60                    RTS
+2413   2D81             ;
+2414   2D81 29 1F       ZUTP      AND #$1F
+2415   2D83 09 40                 ORA #$40
+2416   2D85 4C F0 2D              JMP OUTCH
+2417   2D88             ;
+2418   2D88             ; Print symbol of $XY
+2419   2D88             ;
+2420   2D88 86 29       PSYMXY    STX XCLO
+2421   2D8A 84 2A                 STY XCHI
+2422   2D8C 20 E6 25              JSR SETSY
+2423   2D8F             ;
+2424   2D8F A0 04       SRCH      LDY #$04
+2425   2D91 B1 3F                 LDA (SLO),Y
+2426   2D93 C5 29                 CMP XCLO
+2427   2D95 D0 0A                 BNE INC               ; search table
+2428   2D97 C8                    INY
+2429   2D98 B1 3F                 LDA (SLO),Y
+2430   2D9A C5 2A                 CMP $2A
+2431   2D9C D0 03                 BNE INC
+2432   2D9E 4C AC 25              JMP DPSYM             ; print table
+2433   2DA1             ;
+2434   2DA1 20 C1 27    INC       JSR DADS
+2435   2DA4 90 E9                 BCC SRCH
+2436   2DA6             ;
+2437   2DA6 A4 28                 LDY SPCNT
+2438   2DA8 D0 0F                 BNE BLNK              ; no symbol in table, use $XY
+2439   2DAA A9 24                 LDA #'$'
+2440   2DAC 20 F0 2D              JSR OUTCH
+2441   2DAF A5 2A                 LDA XCHI
+2442   2DB1 A6 29                 LDX XCLO
+2443   2DB3 20 C9 2D              JSR HEXAX
+2444   2DB6 20 EE 2D              JSR OUTSP
+2445   2DB9             ;
+2446   2DB9 20 EE 2D    BLNK      JSR OUTSP
+2447   2DBC 88                    DEY                   ; fill blanks
+2448   2DBD 10 FA                 BPL BLNK
+2449   2DBF 60                    RTS
+2450   2DC0             ;
+2451   2DC0             ; Filler? Contents of memory at merge objects?
+2452   2DC0             ; Unused but present in dump, kept here to let the binary be byte correct
+2453   2DC0             ;         
+2454   2DC0 26                    .byte $26
+2455   2DC1 FF                    .byte $FF
+2456   2DC2 E3                    .BYTE $E3 ;11100011
+2457   2DC3 FF                    .BYTE $FF ;11111111
+2458   2DC4 EB                    .BYTE $EB ;11101011
+2459   2DC5             ;
+2460   2DC5             ; *****************************
+2461   2DC5             ; * Input and Output Routines *
+2462   2DC5             ; * For the MCRO-ADE system   *
+2463   2DC5             ; *****************************
+2464   2DC5             ; IO org $2DC5 77.06.24
+2465   2DC5             ;         
+2466   2DC5                       
+2467   2DC5 A5 16       NOUT      LDA NHI               ; Get HI N
+2468   2DC7 A6 15                 LDX NLO               ; get Lo N .. print them
+2469   2DC9             ;
+2470   2DC9             ; sub to print 2 hex bytes
+2471   2DC9             ; first byte in A, second byte in X
+2472   2DC9             ;
+2473   2DC9 20 CD 2D    HEXAX     JSR HEXOUT            ; print accumulator
+2474   2DCC 8A                    TXA                   ; get byte in X .. print it
+2475   2DCD             ;
+2476   2DCD             ; subroutine to print 2 hex bytes
+2477   2DCD             ;
+2478   2DCD 48          HEXOUT    PHA                   ; save input
+2479   2DCE 4A                    LSR A                 ; get upper nybble
+2480   2DCF 4A                    LSR A
+2481   2DD0 4A                    LSR A
+2482   2DD1 4A                    LSR A
+2483   2DD2 20 D8 2D              JSR HEX               ; print upper nybble
+2484   2DD5 68                    PLA                   ; get input back
+2485   2DD6 29 0F                 AND #$0F              ; get lower nybble
+2486   2DD8             ; 
+2487   2DD8             ; subroutine to print 1 hex byte in A
+2488   2DD8             ;          
+2489   2DD8 C9 0A       HEX       CMP #$0A              ; letter or number
+2490   2DDA 18                    CLC                   ; calculate ASCII   
+2491   2DDB 30 02                 BMI HEXA              ; if it is a number
+2492   2DDD 69 07                 ADC #$07              ; add 7 to letter
+2493   2DDF 69 30       HEXA      ADC #$30              ; add 30 to both
+2494   2DE1 D0 0D                 BNE OUTCH             ; then print it
+2495   2DE3             ;
+2496   2DE3             ; Subroutine to print a backspace
+2497   2DE3             ; if your terminal can't change to 5F to another character 
+2498   2DE3             ; another character to indicate deletes
+2499   2DE3             ;
+2500   2DE3 A9 5F       BACKSP    LDA #BSP              ; backspace character
+2501   2DE5 D0 09                 BNE OUTCH             ; print it
+2502   2DE7             ;
+2503   2DE7             ; subroutine to print carriage return and linefeed
+2504   2DE7             ;
+2505   2DE7 A9 0D       CRLF      LDA #CR               ; get CR character
+2506   2DE9 D0 05                 BNE OUTCH             ; and print it
+2507   2DEB             ;
+2508   2DEB             ; subroutine to print 2 hex bytes followed by a space 
+2509   2DEB             ;
+2510   2DEB 20 C9 2D    HEXSP     JSR HEXAX             ; print 2 hex bytes
+2511   2DEE             ;
+2512   2DEE             ; subroutine to print a space
+2513   2DEE             ;
+2514   2DEE A9 20       OUTSP     LDA #$20              ; load space in A
+2515   2DF0             ;
+2516   2DF0             ; subroutine to print an ASCII character in A
+2517   2DF0             ;
+2518   2DF0 84 F4       OUTCH     STY YTMP              ; hide Y 
+2519   2DF2 86 F5                 STX XTMP              ; and X
+2520   2DF4 C9 0D                 CMP #CR               ; is this a CR?
+2521   2DF6 D0 1E                 BNE NOCR              ; skip LF
+2522   2DF8             ;
+2523   2DF8 A6 63                 LDX PMODE             ; check pagemode flag
+2524   2DFA D0 13                 BNE NOPG              ; skip if not on
+2525   2DFC E6 64                 INC COUNTL            ; add 1 to lines printed
+2526   2DFE D0 0F                 BNE NOPG              ; skip if not end of screen
+2527   2E00             ;
+2528   2E00 20 2B 2E              JSR INCH     
+2529   2E03 C9 1B                 CMP #ESC              ; was escape key entered?
+2530   2E05 D0 04                 BNE ON                ; if not continue in page mode
+2531   2E07 A9 FF                 LDA #$FF
+2532   2E09 85 63                 STA PMODE             ; turn off pagemode
+2533   2E0B             ;
+2534   2E0B A2 F0       ON        LDX #$F0
+2535   2E0D 86 64                 STX COUNTL            ; reset linecounter to -16
+2536   2E0F             ;
+2537   2E0F A9 0A       NOPG      LDA #LF               ; print linefeed      
+2538   2E11 20 16 2E              JSR NOCR              ; (remove if your termianl has auutoLF)
+2539   2E14             ; 
+2540   2E14 A9 0D                 LDA #CR               ; this was CR remember              ; 
+2541   2E16 20 A0 2E    NOCR      JSR OUTPUT            ; so print it
+2542   2E19             ;
+2543   2E19             ; routine to test for break during I/O
+2544   2E19             ;
+2545   2E19 2C 40 17    BRKTST    BIT SAD               ; test input port of 6530 
+2546   2E1C 10 05                 BPL BREAK             ; if PB7 is 0
+2547   2E1E A6 F5                 LDX XTMP              ; seek hidden X and Y
+2548   2E20 A4 F4                 LDY YTMP
+2549   2E22 60                    RTS
+2550   2E23             ;          
+2551   2E23 2C 40 17    BREAK     BIT SAD               ; wait until key is released
+2552   2E26 10 FB                 BPL BREAK
+2553   2E28 4C 31 20              JMP RESTRT            ; then go to editor
+2554   2E2B             ;
+2555   2E2B             ; routine to input an ASCII character
+2556   2E2B             ; returns it in accumulator 
+2557   2E2B             ;          
+2558   2E2B 86 F5       INCH      STX XTMP              ; hide X and Y
+2559   2E2D 84 F4                 STY YTMP
+2560   2E2F 20 9D 2E              JSR INPUT             ; call user input routine
+2561   2E32 29 7F                 AND #$7F              ; strip parity bit
+2562   2E34 C9 0D                 CMP #CR               ; was input a Return?
+2563   2E36 D0 07                 BNE NOCRIN            ; if not its OK
+2564   2E38 A9 0A                 LDA #LF               ; print LF with CR input
+2565   2E3A 20 A0 2E              JSR OUTPUT            ; skip this of AUTO LF on terminal    
+2566   2E3D A9 0D                 LDA #CR               ; replace CR for RTS
+2567   2E3F D0 D8       NOCRIN    BNE BRKTST            ; return via breaktest
+2568   2E41             ;
+2569   2E41             ; subroutine to fill buffer from keyboard input
+2570   2E41             ;
+2571   2E41 A0 00       BUFIN     LDY #$00              ; reset buffer counter
+2572   2E43 20 2B 2E    INB       JSR INCH              ; get character input
+2573   2E46 C9 7F                 CMP #DEL              ; was it a DELETE
+2574   2E48 D0 07                 BNE ONIN              ; if not carry on
+2575   2E4A 20 E3 2D              JSR BACKSP            ; print a backspace
+2576   2E4D 88                    DEY                   ; backup in buffer
+2577   2E4E 10 F3                 BPL INB               ; and get it right this time
+2578   2E50 00                    BRK                   ; error, backed up too far! 
+2579   2E51             ;
+2580   2E51 C9 5C       ONIN      CMP #BSL              ; backslash will delete whole line
+2581   2E53 D0 06                 BNE OKB
+2582   2E55 20 E7 2D              JSR CRLF              ; print CRLF
+2583   2E58 4C 41 2E              JMP BUFIN             ; and start all over
+2584   2E5B             ;
+2585   2E5B C9 05       OKB       CMP #CTRLE            ; was it CTRL-E?
+2586   2E5D F0 11                 BEQ OVR               ; yes goto OVR function
+2587   2E5F 99 00 01              STA BUFFER,Y           ; just an ordinary character to RETPC
+2588   2E62 C9 0D                 CMP #CR               ; was this the end?
+2589   2E64 F0 09                 BEQ ENDBU             ; yes so get out of here
+2590   2E66 C8                    INY                   ; increment pointer
+2591   2E67 C0 3A                 CPY #$3A              ; allow only 58 cars + 6 prompt = 64
+2592   2E69 30 D8                 BMI INB               ; still some room for more
+2593   2E6B A9 0D                 LDA #CR               ; force CR to end of line
+2594   2E6D D0 EC                 BNE OKB               ; print it and put in buffer
+2595   2E6F 60          ENDBU     RTS                   ; all done
+2596   2E70             ;
+2597   2E70 20 E3 2D    OVR       JSR BACKSP            ; cancel the CTL character (this may be 
+2598   2E73                                             ; necessary on some terminals)
+2599   2E73 B9 00 01    OVX       LDA BUFFER,Y           ; get character in buffer
+2600   2E76 C9 0D                 CMP #CR               ; is it the end?
+2601   2E78 F0 C9                 BEQ INB               ; if so get new addition
+2602   2E7A 20 F0 2D              JSR OUTCH             ; show what it is
+2603   2E7D C8                    INY                   ; on to next character
+2604   2E7E C0 3A                 CPY #$3A              ; but don't get carried ways! BUF max 64
+2605   2E80 D0 F1                 BNE OVX               ; keep going
+2606   2E82 F0 BF                 BEQ INB               ; let him fix it up
+2607   2E84             ;
+2608   2E84             ; subroutine to print the buffer
+2609   2E84             ;
+2610   2E84 A0 00       PRBUF     LDY #$00              ; reset the pointer
+2611   2E86 B9 00 01    PRNTB     LDA BUFFER,Y          ; get a character
+2612   2E89 48                    PHA                   ; hide it temporarily
+2613   2E8A 20 F0 2D              JSR OUTCH             ; print it
+2614   2E8D 68                    PLA                   ; seek it back
+2615   2E8E C8                    INY                   ; point to next character
+2616   2E8F C9 0D                 CMP #CR               ; was that the end of the buffer
+2617   2E91 D0 F3                 BNE PRNTB             ; no there must be more
+2618   2E93 60                    RTS                   ; yes so return
+2619   2E94             ;
+2620   2E94             ;      ************************
+2621   2E94             ; **** User specified addresses *****
+2622   2E94             ;      ************************
+2623   2E94             ;
+2624   2E94 4C 00 1A    PACKT     JMP $1A00             ; KIM routine to pack ASCI in byte
+2625   2E97 4C AF 2E    READ      JMP CREAD             ; Cassette read routine
+2626   2E9A 4C 35 2F    WRITE     JMP CWRITE            ; Cassette write routine
+2627   2E9D 4C 5A 1E    INPUT     JMP $1E5A             ; keybaord input routine
+2628   2EA0 4C A0 1E    OUTPUT    JMP $1EA0             ; printer output routine
+2629   2EA3             ;
+2630   2EA3             ; definition of SOURCF location
+2631   2EA3             ;
+2632   2EA3 35          SOURCM  .byte $35               ; SOURCF -1
+2633   2EA4 36          SOURCE  .byte $36               ; SOURCF area of memory starts here
+2634   2EA5 40          SOURCF  .byte $40               ; and ends just below here
+2635   2EA6             ;
+2636   2EA6             ; Definition of Symbol table location
+2637   2EA6             ;
+2638   2EA6 30          SYMBOL  .byte $30           ; Symbol table starts here
+2639   2EA7             ENDSYM
+2640   2EA7 36          SYMF    .byte $36           ; and just below here
+2641   2EA8             ;
+2642   2EA8             ; Definition of object location
+2643   2EA8             ;
+2644   2EA8 02          OBJECT .byte $02            ; The object will be assembled to here
+2645   2EA9             ;
+2646   2EA9             ; ****************************************
+2647   2EA9             ; * KIM Cassette Read and Write routines *
+2648   2EA9             ; ****************************************
+2649   2EA9 20 CD 2D    ERID      JSR HEXOUT
+2650   2EAC 20 EE 2D              JSR OUTSP
+2651   2EAF             ;
+2652   2EAF             ; Cassette Read Subroutine
+2653   2EAF             ;
+2654   2EAF             ; Very similar to the read routine in the KIM-1          
+2655   2EAF             ; The LED display of incoming data adapted
+2656   2EAF             ; from VUtape, a program by Jim Butterfield
+2657   2EAF             ; from the KIM-1 User Notes.
+2658   2EAF             ; 
+2659   2EAF AD 02 17    CREAD     LDA SBD2              ; turn on cassette #1 by
+2660   2EB2 29 FB                 AND #$FB              ; changing bit 2 to 0 in PIA port B
+2661   2EB4 8D 02 17              STA SBD2
+2662   2EB7 A9 7F                 LDA #$7F              ; turn on the KIM LED display             
+2663   2EB9 8D 41 17              STA PADD              ; by setting the DD register                
+2664   2EBC             ;
+2665   2EBC D8                    CLD                   ; just to be sure
+2666   2EBD             ;
+2667   2EBD A9 8D                 LDA #$8D              ; set up VEB to save data
+2668   2EBF 8D EC 17              STA VEB
+2669   2EC2 20 32 19              JSR INTVEB            ; in KIM ROM
+2670   2EC5             ;
+2671   2EC5 A9 13                 LDA #$13              ; turn on input port from cassette
+2672   2EC7 8D 42 17              STA SBD               ; 
+2673   2ECA             ;
+2674   2ECA 20 41 1A    SYNC      JSR RDBIT             ; start reading a bit at a time
+2675   2ECD             ;
+2676   2ECD 46 F3                 LSR TMP               ; shift into TMP
+2677   2ECF 05 F3                 ORA TMP               ; and save it
+2678   2ED1 85 F3                 STA TMP               ; and save it
+2679   2ED3 8D 40 17              STA SAD               ; place it on the LED
+2680   2ED6             ;
+2681   2ED6 C9 16       TST       CMP #$16              ; is it a sync character?
+2682   2ED8 D0 F0                 BNE SYNC              ; if not keep trying
+2683   2EDA             ;
+2684   2EDA 20 24 1A              JSR RDCHT             ; in sync, read a character
+2685   2EDD 8D 40 17              STA SAD               ; display it on LED
+2686   2EE0 C9 2A                 CMP #$2A              ; is it the start of data?
+2687   2EE2 D0 F2                 BNE TST               ; if not loop again
+2688   2EE4             ;
+2689   2EE4 20 F3 19              JSR RDBYT             ; read the tape ID
+2690   2EE7 C5 62                 CMP ID                ; is this the right tape ID?
+2691   2EE9 D0 BE                 BNE ERID              ; print it if wrong
+2692   2EEB             ;
+2693   2EEB 20 F3 19              JSR RDBYT             ; read the start address
+2694   2EEE 20 4C 19              JSR CHKT              ; include it in checksum
+2695   2EF1 8D ED 17              STA VEB + 1           ; and save it in VEB
+2696   2EF4 20 F3 19              JSR RDBYT             ; Read the hi part of the address
+2697   2EF7 20 4C 19              JSR CHKT              ; include in checksum
+2698   2EFA 8D EE 17              STA VEB + 2           ; set it up in VEB
+2699   2EFD             ;
+2700   2EFD A2 02       LOADIT    LDX #$02              ; start to laod data as 
+2701   2EFF 20 24 1A    READIT    JSR RDCHT             ; ASCII characters
+2702   2F02 C9 2F                 CMP #$2F              ; end of data symbol
+2703   2F04 F0 14                 BEQ ENDRD             ; so wind it up
+2704   2F06             ;
+2705   2F06 20 94 2E              JSR PACKT             ; pack the ASCII into hex
+2706   2F09 D0 BF                 BNE SYNC              ; error in character read 
+2707   2F0B CA                    DEX                   ; count to two
+2708   2F0C D0 F1                 BNE READIT            ; read second half
+2709   2F0E             ;
+2710   2F0E 20 4C 19              JSR CHKT              ; include in checksum
+2711   2F11 20 EC 17              JSR VEB               ; RETPC via VEB
+2712   2F14 20 EA 19              JSR INCVEB            ; increment RETPC address
+2713   2F17 4C FD 2E              JMP LOADIT            ; and load next byte
+2714   2F1A             ;
+2715   2F1A 20 F3 19    ENDRD     JSR RDBYT             ; read checksum from tape
+2716   2F1D CD E7 17              CMP CHKL              ; compare to calculated
+2717   2F20 D0 A8                 BNE SYNC              ; and start over if wrong
+2718   2F22 20 F3 19              JSR RDBYT             ; get second half of sum
+2719   2F25 CD E8 17              CMP CHKH              ; and do the same with it
+2720   2F28 D0 A0                 BNE SYNC
+2721   2F2A             
+2722   2F2A AD 02 17              LDA SBD2              ; turn off cassette bit 2
+2723   2F2D 09 04                 ORA #$04              ; by setting bit 2 of PIA port
+2724   2F2F 8D 02 17              STA SBD2
+2725   2F32 4C 8C 1E              JMP INIT              ; return via INIT (reset all ports)
+2726   2F35             ;
+2727   2F35             ; *** KIM Cassette Write Subroutine ***
+2728   2F35             ;
+2729   2F35             ; adapted from Supertape by Jim Butterfield
+2730   2F35             ; as published by in KIM-1 USer Notes (V T, N 2)
+2731   2F35             ;          
+2732   2F35 AD 02 17    CWRITE    LDA SBD2              ; turn on cassette #2
+2733   2F38 29 F7                 AND #$F7              ; by setting bit 3 to 0
+2734   2F3A 8D 02 17              STA SBD2              ; in PIA port B
+2735   2F3D             ;
+2736   2F3D A9 AD                 LDA #$AD              ; setup VEB for save
+2737   2F3F 8D EC 17              STA VEB               ;
+2738   2F42 20 32 19              JSR INTVEB            ; 
+2739   2F45             ;
+2740   2F45 A9 27                 LDA #$27              ; set flag for SBD later
+2741   2F47 85 F0                 STA GANG              ; 
+2742   2F49             ;
+2743   2F49 A9 BF                 LDA #$BF              ; turn on output to cassette
+2744   2F4B 8D 43 17              STA PBDD              ; 
+2745   2F4E             ;
+2746   2F4E A2 F0                 LDX #$F0              ; send 240 sync pulses (optimal recorder start/stop time)
+2747   2F50             ;
+2748   2F50 A9 16                 LDA #$16              ; sync character
+2749   2F52 20 A3 2F              JSR HIC               ; output X times
+2750   2F55             ;
+2751   2F55 A9 2A                 LDA #$2A              ; send start of data character
+2752   2F57 20 C6 2F              JSR OUTCHT            ; 
+2753   2F5A             ;
+2754   2F5A A5 62                 LDA ID                ; get ID
+2755   2F5C 20 B2 2F              JSR OUTBT             ; and send as byte
+2756   2F5F             ;
+2757   2F5F A5 60                 LDA SALX              ; send execution address
+2758   2F61 20 AF 2F              JSR OUTBTC            ; with checksum calculation
+2759   2F64 A5 61                 LDA SAHX              ; hi part too
+2760   2F66 20 AF 2F              JSR OUTBTC
+2761   2F69             ;
+2762   2F69 20 EC 17    DUMPTA    JSR VEB               ; get a byte of memory
+2763   2F6C 20 AF 2F              JSR OUTBTC            ; send and checksum it
+2764   2F6F 20 EA 19              JSR INCVEB            ; point to next byte
+2765   2F72 AD ED 17              LDA VEB + 1           ; check for end  against EAL
+2766   2F75 CD F7 17              CMP EAL
+2767   2F78 AD EE 17              LDA VEB + 2           ; and EAH
+2768   2F7B ED F8 17              SBC EAH
+2769   2F7E 90 E9                 BCC DUMPTA            ; again if not end
+2770   2F80             ;
+2771   2F80 A9 2F                 LDA #$2F              ; end end of data character
+2772   2F82 20 C6 2F              JSR OUTCHT            ; as char
+2773   2F85             ;
+2774   2F85 AD E7 17              LDA CHKL              ; send checksum lo and hi
+2775   2F88 20 B2 2F              JSR OUTBT
+2776   2F8B AD E8 17              LDA CHKH
+2777   2F8E 20 B2 2F              JSR OUTBT
+2778   2F91 A2 02                 LDX #$02              ; send 2 EOT characters
+2779   2F93 A9 04                 LDA #$04
+2780   2F95 20 A3 2F              JSR HIC
+2781   2F98             ;
+2782   2F98 AD 02 17              LDA SBD2              ; turn off cassette 
+2783   2F9B 09 08                 ORA #$08              ; by setting bit 3
+2784   2F9D 8D 02 17              STA SBD2              ; of the control port
+2785   2FA0 4C 8C 1E              JMP INIT              ; reset all ports
+2786   2FA3             ;
+2787   2FA3             ; subroutine to send X characters to tape
+2788   2FA3             ;  
+2789   2FA3 86 F1       HIC       STX TIC         
+2790   2FA5 48          HICA      PHA
+2791   2FA6 20 C6 2F              JSR OUTCHT            ; send the character
+2792   2FA9 68                    PLA                   ; and get it back
+2793   2FAA C6 F1                 DEC TIC               ; to send again
+2794   2FAC D0 F7                 BNE HICA              ; until count = 0
+2795   2FAE 60                    RTS
+2796   2FAF             ; 
+2797   2FAF 20 4C 19    OUTBTC    JSR CHKT
+2798   2FB2             ; 
+2799   2FB2             ; subroutine to send byte as two ASCII chars
+2800   2FB2             ;
+2801   2FB2 48          OUTBT     PHA                   ; save byte
+2802   2FB3 4A                    LSR A                 ; get upper nybble
+2803   2FB4 4A                    LSR A
+2804   2FB5 4A                    LSR A
+2805   2FB6 4A                    LSR A
+2806   2FB7 20 BB 2F              JSR HEXT              ; and send it
+2807   2FBA 68                    PLA                   ; return byte and sent lower nybble
+2808   2FBB             ;
+2809   2FBB             ;  subroutine to send one HEX char as ASCII
+2810   2FBB             ;          
+2811   2FBB 29 0F       HEXT      AND #$0F              ; cleanup data (lower nybble)
+2812   2FBD C9 0A                 CMP #$0A              ; change to ASCII
+2813   2FBF 18                    CLC                   
+2814   2FC0 30 02                 BMI HEXAT
+2815   2FC2 69 07                 ADC #$07              ; 37 to A..F
+2816   2FC4 69 30       HEXAT     ADC #$30              ; 30 to 0..9
+2817   2FC6             ;
+2818   2FC6             ; subroutine to send one 8 bit byte
+2819   2FC6             ;
+2820   2FC6 A0 08       OUTCHT    LDY #$08              ; eight bit count
+2821   2FC8 84 F2                 STY COUNT             
+2822   2FCA A0 02       TRY       LDY #$02              ; start at 3600 Hz
+2823   2FCC 84 FE                 STY TRIB              ;
+2824   2FCE BE FC 2F    ZON       LDX NPUL,Y            ; number if half cycles
+2825   2FD1 48                    PHA                   ; save char
+2826   2FD2 2C 47 17    ZONA      BIT TIMER             ; wait for end of cycle            
+2827   2FD5 10 FB                 BPL ZONA              ; in tight loop
+2828   2FD7             ;
+2829   2FD7 B9 FD 2F              LDA TIMG,Y           ; setup timer
+2830   2FDA 8D 44 17              STA TIMERD            ; change state of output port
+2831   2FDD             ;
+2832   2FDD A5 F0                 LDA GANG              ; 
+2833   2FDF 49 80                 EOR #$80
+2834   2FE1 8D 42 17              STA SBD
+2835   2FE4             ;
+2836   2FE4 85 F0                 STA GANG              ; save state
+2837   2FE6 CA                    DEX                   ; done all cycles?
+2838   2FE7 D0 E9                 BNE ZONA
+2839   2FE9             ;
+2840   2FE9 68                    PLA                   ; retrieve byte
+2841   2FEA C6 FE                 DEC TRIB              ; one more gone
+2842   2FEC F0 05                 BEQ SETZ              ; the last one too
+2843   2FEE 30 07                 BMI ROUT              ; even the last one went
+2844   2FF0             ;
+2845   2FF0 4A                    LSR A                 ; another bit to the carry
+2846   2FF1 90 DB                 BCC ZON               ; if it is not set
+2847   2FF3 A0 00       SETZ      LDY #$00              ; switch to 2400 Hz
+2848   2FF5 F0 D7                 BEQ ZON               ; always
+2849   2FF7             ;
+2850   2FF7 C6 F2       ROUT      DEC COUNT             ; one bit sent
+2851   2FF9 D0 CF                 BNE TRY               ; but more to go
+2852   2FFB 60                    RTS                   ; All over, go home
+2853   2FFC             ;
+2854   2FFC             ; Timing table
+2855   2FFC             ;          
+2856   2FFC 02          NPUL      .BYTE $02 ;00000010
+2857   2FFD C3          TIMG      .BYTE $C3 ;11000011
+2858   2FFE 03                    .BYTE $03 ;00000011
+2859   2FFF 7E                    .BYTE $7E
+2860   3000             ; If your recorder cannot handle this speed
+2861   3000             ; you can slow down by changing NPUL and NPUL2
+2862   3000             ; to one of the following        03       04
+2863   3000             ;                                06       09
+2864   3000             ; This is the KIM ROM speed      0C       12
+2865   3000                       .END
+
+ptasm: Number of errors = 0
+
+Label        Value      Label        Value      Label        Value
+------------------      ------------------      ------------------
+A             25BC      ABS           2976      AD            0029
+ADDSYM        2859      ADJLTH        2956      ADL           23D8
+ADM           0045      ADTABL        2894      AGN           210F
+ARGIN         002B      ASCI          29DC      ASMBLD        26AF
+ASMBLR        25F8      AX            002B      BACKSP        2DE3
+BHI           0011      BLNK          2DB9      BLO           0010
+BREAK         2E23      BRKTST        2E19      BSL           005C
+BSP           005F      BUFFER        0100      BUFIN         2E41
+BUFOUT        24DE      CHECK         2845      CHK           231F
+CHKH          17E8      CHKL          17E7      CHKT          194C
+CLEAR         201E      CLOSE         23B4      CNT           0054
+COMMA         209D      COMNT         2AA1      CONT          2307
+COUNT         00F2      COUNTL        0064      CR            000D
+CRA           2A2F      CREAD         2EAF      CRLF          2DE7
+CRLFA         2787      CTR           0017      CTRLE         0005
+CWRITE        2F35      DADA          27C5      DADS          27C1
+DADX          27C3      DECBUF        23E6      DECODE        28D4
+DEL           007F      DELETE        23A0      DELFN         2171
+DLN           23A6      DNX           26A9      DONE          2AC3
+DPSYM         25AC      DSMBLR        2C7A      DUMMES        2A21
+DUMPTA        2F69      DUN           2272      EACH          2843
+EAH           17F8      EAL           17F7      EDITOR        2000
+EHI           0042      ELO           0041      ENDAD         20EB
+ENDB          271D      ENDBU         2E6F      ENDF          2475
+ENDID         26E2      ENDLN         2487      ENDM          27AD
+ENDN          2174      ENDO          246D      ENDOT         24FA
+ENDRD         2F1A      ENDSYM        2EA7      EOF           0040
+EQU           2AF8      EREL          2AF4      ERID          2EA9
+ERID1         264F      ERISD         26FB      ERP           2B06
+ERR           209C      ERRI          2921      ERRM          2224
+ERROR         2404      ERRORA        28A4      ERRPRT        240C
+ERRTRY        266C      ERRZ          2CA6      ESC           001B
+EVEN          2C97      FMTA          2B87      FMTB          2B91
+FNDLN         244F      FNDND         2496      FNDSBL        2837
+GANG          00F0      GET           27AE      GETADS        22B1
+GETARG        298B      GETFMT        2CAA      GETID         260A
+GETIT         2622      GETRD         22D0      GETY          23A8
+GHEX          29E2      GTA           205E      GTCLR         2057
+HERE          2906      HEX           2DD8      HEXA          2DDF
+HEXAT         2FC4      HEXAX         2DC9      HEXOUT        2DCD
+HEXR          2780      HEXSP         2DEB      HEXT          2FBB
+HEXX          2784      HI            0019      HIC           2FA3
+HICA          2FA5      HIM           2BB9      HIPAR         001D
+ID            0062      IDAS          2608      IDXS          26DF
+INB           2E43      INC           2DA1      INCBUF        250D
+INCCLR        2022      INCH          2E2B      INCVEB        19EA
+INDX          0027      INIT          1E8C      INPUT         2E9D
+INSRX         211B      INTRP         27D9      INTVEB        1932
+IRQVEC        17FE      JLP           235C      LABEL         0020
+LD            2499      LDX           24E0      LDY           2AA3
+LEFT          28E1      LENGTH        0046      LESS          2570
+LF            000A      LINE          2476      LIST          2367
+LO            0018      LOAD          24FB      LOADIT        2EFD
+LOD           25AE      LODA          2870      LODE          2452
+LOM           2BAF      LONLY         25A1      LOOP          23BE
+LOOPB         2552      LOOPC         27DD      LOOPD         2CE6
+LOOPT         253D      LOPAR         001A      LPX           2CED
+LSFN          20F4      LTH           0014      LTHX          273E
+MESSG         2C0A      MESSPR        2A14      MESSY         27A0
+MNL           2B07      MNR           2B47      MODE          2BC6
+MOVE          2202      MOVIT         2561      MOVX          255F
+MVTIT         2728      NADJ          243F      NADJA         2441
+NENDID        262F      NEXT          28D6      NEXTAD        20D9
+NEXTX         28DD      NEXTY         2543      NEXTYD        2902
+NHI           0016      NLO           0015      NOCOMN        2A5E
+NOCR          2E16      NOCRIN        2E3F      NOEND         2508
+NOERID        2653      NOERS         24D3      NOMTCH        2851
+NONE          2D76      NOPG          2E0F      NOPRT         26F9
+NOSP          25D5      NOSPA         2A93      NOT6          297A
+NOT8          27F3      NOTA          20F0      NOTB          2366
+NOTBL         2860      NOTC          217E      NOTD          2177
+NOTDOL        2769      NOTE          22F1      NOTEN         24A1
+NOTF          218B      NOTG          22DD      NOTI          2150
+NOTIM         28F2      NOTL          20FA      NOTM          22A4
+NOTN          216D      NOTON         20BD      NOTP          22C8
+NOTR          234E      NOTS          21FB      NOTT          2332
+NOTW          219C      NOTX          22B8      NOTZ          232B
+NOUT          2DC5      NPUL          2FFC      NTPC          2743
+NTREL         296C      NUMB          2157      NVSE          2718
+NXT           2072      NXTL          2253      OBHI          0013
+OBJECT        2EA8      OBLO          0012      OK            286E
+OKB           2E5B      OKC           294D      OKLN          2225
+OKPAG         2A39      OKRD          265A      OKS           243A
+OKSA          29A7      ON            2E0B      ONE           29F4
+ONEX          26A6      ONIN          2E51      OP            0047
+OPIN          0026      ORDAD         288D      ORDB          2917
+ORDIN         290F      OUTA          294E      OUTB          2951
+OUTBT         2FB2      OUTBTC        2FAF      OUTCH         2DF0
+OUTCHA        278D      OUTCHT        2FC6      OUTP          2A88
+OUTPUT        2EA0      OUTS          2A56      OUTSP         2DEE
+OUTSPA        278B      OUTSPX        2D7A      OUTSTR        2AB1
+OUTX          2791      OVFLOW        24F3      OVR           2E70
+OVX           2E73      PACKT         2E94      PACKX         2AFD
+PACKYX        281A      PADD          1741      PADD2         1701
+PAGE          0055      PARAMS        2376      PASONE        28C8
+PASS          004C      PASTWO        28CB      PBDD          1743
+PBDD2         1703      PCADJ         297B      PCAHI         004B
+PCALO         004A      PCHI          003E      PCLO          003D
+PGN           0056      PLAB          0032      PLUS          2AF5
+PLUSO         29D7      PMODE         0063      POFF          29C3
+POP           0036      PRBUF         2E84      PRBUFA        2A83
+PRFLAG        004D      PRINT         29F9      PRNN          2488
+PRNT          2583      PRNTB         2E86      PRNTX         258E
+PROMPT        002D      PRSYM         25A4      PRX           25A6
+PSYMXY        2D88      RDBIT         1A41      RDBYT         19F3
+RDCHT         1A24      RDTWO         233A      READ          2E97
+READIT        2EFF      REDUCE        2777      REGET         2069
+REGETA        2068      RELAD         2ACC      REMOVE        228A
+REMOVEA       2217      RESB          23F4      RESTRT        2031
+RETA          28A3      RETI          2513      RETL          239F
+RETPCA        298A      RETREL        2AF7      RETX          2AB0
+RIGHT         2CA2      ROT           208B      ROTA          2937
+ROTT          25BE      ROUT          2FF7      RSTRTA        22EE
+RSTRTB        20F7      RSTRTC        231D      RTO           277F
+SAD           1740      SAD2          1700      SAH           17F6
+SAHX          0061      SAL           17F5      SALX          0060
+SAVA          21C4      SAVE          0051      SAVEX         21A6
+SAVEY         21AC      SAVID         0027      SAVIDB        005D
+SAVX          17E9      SBD           1742      SBD2          1702
+SETB          2946      SETSY         25E6      SETZ          2FF3
+SHFT          2274      SHI           0040      SLO           003F
+SORT          253A      SOURCE        2EA4      SOURCF        2EA5
+SOURCM        2EA3      SPACE         24B2      SPACEIT       24C2
+SPCE          2A90      SPCNT         0028      SPECOP        2720
+SRCH          2D8F      ST            27B8      STAR          2412
+STORE         242F      STOREA        2978      STORN         2428
+STR           2478      SXH           0044      SXL           0043
+SYMBOL        2EA6      SYMF          2EA7      SYNC          2ECA
+TABL          2BC3      TABLE         2514      TABLL         2B9B
+TABLR         2BA5      TIC           00F1      TIMER         1747
+TIMERD        1744      TIMG          2FFD      TIT           2A07
+TITLE         0057      TMP           00F3      TMP3C         003C
+TRIB          00FE      TRY           2FCA      TST           2ED6
+TTWO          292B      TWIN          22FF      TWO           2287
+TWOA          29F6      TWX           230B      TWZ           2D66
+VEB           17EC      VERIF         2922      WOUT          2192
+WRITE         2E9A      WRITEA        21EE      X             25E0
+XCHI          002A      XCLO          0029      XHI           0056
+XLO           0055      XOT           2ABB      XTMP          00F5
+XX            292E      Y             2CD9      YCOM          0031
+YIN           28F4      YSNO          2794      YTMP          00F4
+ZNE           2D6F      ZON           2FCE      ZONA          2FD2
+ZTREL         2D60      ZUT           2CDB      ZUTP          2D81
