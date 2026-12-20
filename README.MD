@@ -14,6 +14,8 @@ The manuals are available here as scans, the program as binary papertape.
 The KIM Club in the Netherlands (Sebro Woldringh) extended the program with many additions and it grew to 8K. 
 Here source, short manual and binary papertape.
 
+![screenshot](screenshots/kimmicroadecas.jpg)
+
 ![screenshot](screenshots/screenshot1.jpg)
 
 ![screenshot](screenshots/firstrun.jpg)
