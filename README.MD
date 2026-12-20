@@ -1,7 +1,18 @@
 ## MICRO ADE
-MICRO-ADE was the working horse for many KIM-1 users, the small and powerful assembler/editor/disassembler written by Peter Jennings, Microware.  
+MICRO-ADE was the working horse for many KIM-1 users, the small but powerful assembler/editor/disassembler written by Peter Jennings, Microware.  
+Full support of two cassette audio recorders to write and develop large programs. 
+
 Manual and program are placed here with permission by Peter Jennings to the KIM Club (thank you Peter for this and for a great program!)
 
+# Versions of MICRO ADE
+
+The original program fits in 4K at $2000. 
+It came with manual and full source. The source has been typed in and converted to MOS Technology standard syntax, checked against the original dumps.
+The manuals are available here as scans, the program as binary papertape.    
+
+# MICRO AD 8K
+The KIM Club in the Netherlands (Sebro Woldringh) extended the program with many additions and it grew to 8K. 
+Here source, short manual and binary papertape.
 
 ![screenshot](screenshots/screenshot1.jpg)
 
