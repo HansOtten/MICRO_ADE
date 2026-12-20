@@ -1,6 +1,10 @@
-# MICRO ADE
-MICRO-ADE was the working horse for many KIM-1 users, the small and powerful assembler/editor/disassembler written by Peter Jennings, Microware.
+## MICRO ADE
+MICRO-ADE was the working horse for many KIM-1 users, the small and powerful assembler/editor/disassembler written by Peter Jennings, Microware.  
 Manual and program are placed here with permission by Peter Jennings to the KIM Club (thank you Peter for this and for a great program!)
+
+![screenshot](screenshots/firstrun.jpg)
+
+![screenshot](screenshots/screenshot1.jpg)
 # Starting up the assembler
 
 Starting up the assembler turns out to require steps that differ slightly from the manual. The procedure is therefore repeated below.
