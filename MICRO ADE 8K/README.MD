@@ -1,3 +1,8 @@
+## MICRO ADE 8K
+
+Developed by Sebro Woldringh for the KIM CLub.
+Extended functionality for the original version.
+
 ```
 TTC - MICRO-ADE COMMANDS
 VERSION 8 OF THE THINK TANK COMPANY
