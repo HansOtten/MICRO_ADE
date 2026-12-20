@@ -20,6 +20,8 @@ Here source, short manual and binary papertape.
 
 ![screenshot](screenshots/firstrun.jpg)
 
+![screenshot](screenshots/TEST02.jpg)
+Code assembled at 0200 
 
 # Starting up the assembler
 
