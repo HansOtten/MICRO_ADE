@@ -2,6 +2,7 @@
 
 Developed by Sebro Woldringh for the KIM CLub.
 Extended functionality for the original version.
+Source (recreated) checked against dump of binary. Standard KIM-1.
 
 ```
 TTC - MICRO-ADE COMMANDS
