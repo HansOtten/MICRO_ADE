@@ -1,13 +1,13 @@
 MADEJR4K.ASM is the 4K Junior version as ptasm source, with MADEJR4K.BIN and MADEJR4K.HEX. It assembles to exactly Micro_Ade_Junior_original_2000.BIN, byte for byte. Only 73 bytes in 19 places differ from your KIM-1 4K, so nearly every line in the source is the original with its comments. The changes are:
 
-Page $17 to page $1A: SAL..EAH are at $1A70–$1A73 and the IRQ vector at $1A7E. SAVX moved from $17E9 to zero page $65, which leaves a NOP after each of its three uses.
+Page $17 to page $1A: SAL..EAH are at $1A70â€“$1A73 and the IRQ vector at $1A7E. SAVX moved from $17E9 to zero page $65, which leaves a NOP after each of its three uses.
 Cassette PIA init: it's gone and the space is filled with NOPs.
 Break test: BRKTST and BREAK test bit 7 of Junior port A ($1A80) instead of SAD.
 Keys: BS ($08) deletes a character instead of DEL, and no backspace is printed. BACKSP and the backspace calls in BUFIN and OVR are now NOPs.
 Printer page: a new page prints CR instead of form feed, and the line count is $C3 instead of $C8 (61 lines instead of 56).
 I/O vectors:
 Vector	Junior routine	Address
-PACKT	JPACKT	$0D60
+PACKT	JPACKT	$0D60 
 READ	JREAD	$1496
 WRITE	JWRITE	$1476
 INPUT	JGETCH	$0D16
