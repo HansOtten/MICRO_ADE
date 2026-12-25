@@ -1,4 +1,4 @@
-# MICOR ADE with a full screeen editor for VT100 terminals
+# MICRO ADE with a full screeen editor for VT100 terminals
 
 Micro-ADE 8K for the KIM-1 with the full screen editor KIMEDIT, in one program.
 
