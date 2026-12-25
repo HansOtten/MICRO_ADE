@@ -1,4 +1,4 @@
-# MADEEDIT
+# MICOR ADE with a full screeen editor for VT100 terminals
 
 Micro-ADE 8K for the KIM-1 with the full screen editor KIMEDIT, in one program.
 
@@ -8,6 +8,8 @@ You get the assembler, disassembler, tables, cassette commands and the `-` promp
 |---|---|
 | `MADEEDIT.BIN` | the program, load at `$2000` |
 | `MADEEDIT.ASM` | the source, one file |
+
+[![Watch the video](https://img.youtube.com/vi/2j31Yd3E4R8/hqdefault.jpg)](https://youtu.be/2j31Yd3E4R8)
 
 ## Start
 
