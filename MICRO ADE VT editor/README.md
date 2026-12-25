@@ -10,6 +10,7 @@ You get the assembler, disassembler, tables, cassette commands and the `-` promp
 | `MADEEDIT.ASM` | the source, one file |
 
 [![Watch the video](https://img.youtube.com/vi/2j31Yd3E4R8/hqdefault.jpg)](https://youtu.be/2j31Yd3E4R8)
+Click on the image above to watch a demo on youtube.
 
 ## Start
 
